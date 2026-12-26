@@ -40,13 +40,9 @@ public class Renderer3D {
     private int[] fullBuf;
     private int[] screenBuf;
     private int[] invZBuf;
-    private int[] xLut;
-    private int lastLutRw = -1, lastLutFw = -1;
-    private int[] iconCacheId = new int[8];
-    private int[] iconCacheSize = new int[8];
-    private Image[] iconCacheImg = new Image[8];
-    private int iconCachePtr = 0;
-    private int[] iconDstBuf;
+    private int[] hIcKey = new int[5];
+    private Image[] hIcImg = new Image[5];
+    private int hIcPtr = 0;
     private int sw, sh;
 
     private float[] cx = new float[8], cy = new float[8], cz = new float[8];
@@ -90,50 +86,22 @@ public class Renderer3D {
         return null;
     }
 
-    public Image getScaledIcon(int id, int targetSize) {
-        if (targetSize <= 0) return null;
-        if (targetSize == 16) return getIcon(id);
-        for (int i = 0; i < iconCacheImg.length; i++) {
-            if (iconCacheId[i] == id && iconCacheSize[i] == targetSize && iconCacheImg[i] != null) {
-                return iconCacheImg[i];
-            }
+    public Image getScaledIcon(int id, int sz) {
+        Image base = getIcon(id);
+        if (base == null || sz == 16 || sz <= 0) return base;
+        int k = (id << 9) | sz;
+        for (int i = 0; i < 5; i++) if (hIcKey[i] == k) return hIcImg[i];
+        int[] src = new int[256], dst = new int[sz * sz];
+        base.getRGB(src, 0, 16, 0, 0, 16, 16);
+        for (int y = 0; y < sz; y++) {
+            int sr = ((y << 4) / sz) << 4, dr = y * sz;
+            for (int x = 0; x < sz; x++) dst[dr + x] = src[sr + (x << 4) / sz];
         }
-        int[] src8 = null;
-        boolean hasAlpha = false;
-        if (id >= 1 && id <= MAX_BLOCK_ID) {
-            int tb = getTexBlock((byte) id);
-            int iconFace = 1;
-            if (id == 8 || id == 16 || id == 19 || id == 20) iconFace = 3;
-            else if (id == 1 || id == 18 || id == 25 || id == 26 || id == 32 || id == 64 || id == 65 || (id >= 40 && id <= 51 && id != 47 && id != 48 && id != 49)) iconFace = 0;
-            src8 = texRGB[tb][iconFace];
-            hasAlpha = (id >= 40 && id <= 51 || id == 64 || id == 65);
-        } else if (id >= ITEM_START && id < ITEM_START + ITEM_COUNT) {
-            src8 = itemTexRGB[id - ITEM_START][0];
-            hasAlpha = true;
-        }
-        if (src8 == null) return null;
-
-        int dstLen = targetSize * targetSize;
-        if (iconDstBuf == null || iconDstBuf.length != dstLen) {
-            iconDstBuf = new int[dstLen];
-        }
-        for (int y = 0; y < targetSize; y++) {
-            int sy = (y * 8) / targetSize;
-            int sRow = sy << 3;
-            int dRow = y * targetSize;
-            for (int x = 0; x < targetSize; x++) {
-                int sx = (x * 8) / targetSize;
-                int c = src8[sRow + sx];
-                if (hasAlpha && (c & 0x00FFFFFF) == 0) iconDstBuf[dRow + x] = 0x00000000;
-                else iconDstBuf[dRow + x] = 0xFF000000 | (c & 0x00FFFFFF);
-            }
-        }
-        Image scaled = Image.createRGBImage(iconDstBuf, targetSize, targetSize, true);
-        iconCacheId[iconCachePtr] = id;
-        iconCacheSize[iconCachePtr] = targetSize;
-        iconCacheImg[iconCachePtr] = scaled;
-        iconCachePtr = (iconCachePtr + 1) % iconCacheImg.length;
-        return scaled;
+        Image img = Image.createRGBImage(dst, sz, sz, true);
+        hIcKey[hIcPtr] = k;
+        hIcImg[hIcPtr] = img;
+        hIcPtr = (hIcPtr + 1) % 5;
+        return img;
     }
 
     public static boolean isTransparentOrSpecial(int id) {
@@ -700,20 +668,9 @@ public class Renderer3D {
                        int hitX, int hitY, int hitZ, boolean headInWater,
                        int portalTicks, boolean inNether) {
         this.currentSpawners = spawners;
-        if (resScale != 100 && resScale != 50 && resScale != 25 && resScale != 15 && resScale != 10) resScale = 100;
-        if (resScale == 100) {
-            sw = fullW;
-            sh = fullH;
-        } else if (resScale == 50) {
-            sw = Math.max(12, fullW / 2);
-            sh = Math.max(12, fullH / 2);
-        } else if (resScale == 25) {
-            sw = Math.max(12, fullW / 4);
-            sh = Math.max(12, fullH / 4);
-        } else {
-            sw = Math.max(12, (fullW * resScale + 50) / 100);
-            sh = Math.max(12, (fullH * resScale + 50) / 100);
-        }
+        if (resScale < 10 || resScale > 100) resScale = 100;
+        sw = Math.max(12, (fullW * resScale + 50) / 100);
+        sh = Math.max(12, (fullH * resScale + 50) / 100);
 
         int bufLen = sw * sh;
         if (smallBuf == null || smallBuf.length != bufLen) {
@@ -1181,25 +1138,10 @@ public class Renderer3D {
             }
             return;
         }
-        if (xLut == null || xLut.length != fw || lastLutRw != rw || lastLutFw != fw) {
-            xLut = new int[fw];
-            for (int fx = 0; fx < fw; fx++) xLut[fx] = (fx * rw) / fw;
-            lastLutRw = rw;
-            lastLutFw = fw;
-        }
-        int prevSy = -1;
         for (int fy = 0; fy < fh; fy++) {
-            int sy = (fy * rh) / fh;
+            int srcRow = ((fy * rh) / fh) * rw;
             int dstRow = fy * fw;
-            if (sy == prevSy) {
-                System.arraycopy(dst, dstRow - fw, dst, dstRow, fw);
-            } else {
-                int srcRow = sy * rw;
-                for (int fx = 0; fx < fw; fx++) {
-                    dst[dstRow + fx] = src[srcRow + xLut[fx]];
-                }
-                prevSy = sy;
-            }
+            for (int fx = 0; fx < fw; fx++) dst[dstRow + fx] = src[srcRow + (fx * rw) / fw];
         }
     }
 

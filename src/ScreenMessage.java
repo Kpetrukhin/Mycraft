@@ -144,45 +144,29 @@ public class ScreenMessage {
         count = write;
     }
 
-    public static void draw(Graphics g, int sw, int sh, int startY, int hudSize) {
+    public static void draw(Graphics g, int sw, int sh, int startY, int hs) {
         long now = System.currentTimeMillis();
         pruneExpired(now);
         if (count == 0) return;
 
-        boolean useSmall = (sw <= 176 || hudSize < 85);
-        boolean useLarge = (!useSmall && hudSize >= 145);
-        int baseLineH = useSmall ? 12 : (useLarge ? 16 : 14);
-        int lineH = Math.max(10, (baseLineH * hudSize + 50) / 100);
-        int fontH = useSmall ? 9 : (useLarge ? 13 : 11);
-        int charW = useSmall ? 5 : (useLarge ? 7 : 6);
-        int padX = Math.max(2, (3 * hudSize + 50) / 100);
-        int gapY = Math.max(1, (2 * hudSize + 50) / 100);
+        int fSz = (sw <= 176 || hs < 85) ? Font.SIZE_SMALL : (hs >= 145 ? Font.SIZE_LARGE : Font.SIZE_MEDIUM);
+        int lineH = Math.max(10, ((fSz == Font.SIZE_SMALL ? 12 : (fSz == Font.SIZE_LARGE ? 16 : 14)) * hs + 50) / 100);
+        int charW = fSz == Font.SIZE_SMALL ? 5 : (fSz == Font.SIZE_LARGE ? 7 : 6);
+        int padX = Math.max(2, (3 * hs + 50) / 100);
+        g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, fSz));
 
-        if (useSmall) {
-            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-        } else if (useLarge) {
-            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_LARGE));
-        }
-
-        int y = startY;
-        int maxW = sw - padX * 2;
+        int y = startY, maxW = sw - padX * 2;
         for (int i = 0; i < count; i++) {
             String msg = messages[i];
-            int boxW = msg.length() * charW + padX * 2 + 2;
-            if (boxW > maxW) boxW = maxW;
-            if (boxW < 24) boxW = 24;
-
+            int boxW = Math.min(maxW, Math.max(24, msg.length() * charW + padX * 2 + 2));
             g.setColor(0xFF000000);
             g.fillRect(padX, y, boxW, lineH);
             g.setColor(0xFF333333);
             g.drawRect(padX, y, boxW - 1, lineH - 1);
             g.setColor(0xFFFFFFFF);
-            g.drawString(msg, padX + padX, y + Math.max(1, (lineH - fontH) / 2), Graphics.TOP | Graphics.LEFT);
-            y += lineH + gapY;
+            g.drawString(msg, padX * 2, y + 1, Graphics.TOP | Graphics.LEFT);
+            y += lineH + Math.max(1, (2 * hs + 50) / 100);
         }
-
-        if (useSmall || useLarge) {
-            g.setFont(Font.getDefaultFont());
-        }
+        g.setFont(Font.getDefaultFont());
     }
 }

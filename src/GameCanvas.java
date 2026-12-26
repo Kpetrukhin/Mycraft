@@ -176,12 +176,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 maxEntities = val;
             } catch (Exception e) {}
         } else if (target == INP_HUD_SIZE) {
-            try {
-                int val = Integer.parseInt(tr);
-                if (val < 50) val = 50;
-                if (val > 300) val = 300;
-                hudSize = val;
-            } catch (Exception e) {}
+            try { hudSize = Math.max(50, Math.min(300, Integer.parseInt(tr))); } catch (Exception e) {}
         } else if (target == INP_CHAT) {
             chat.draft = text;
             chat.sugIdx = 0;
@@ -2320,13 +2315,7 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (settingsIdx == 0) soundOn = !soundOn;
                 else if (settingsIdx == 1) showFps = !showFps;
-                else if (settingsIdx == 2) {
-                    if (resScale == 100) resScale = 50;
-                    else if (resScale == 50) resScale = 25;
-                    else if (resScale == 25) resScale = 15;
-                    else if (resScale == 15) resScale = 10;
-                    else resScale = 100;
-                }
+                else if (settingsIdx == 2) resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100)));
                 else if (settingsIdx == 3) midlet.openInput("Размер HUD (50-300)", String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
                 else if (settingsIdx == 4) midlet.openInput("Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
                 else if (settingsIdx == 5) midlet.openInput("ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
