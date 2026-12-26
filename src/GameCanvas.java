@@ -1162,15 +1162,6 @@ public class GameCanvas extends Canvas implements Runnable {
         return -1;
     }
 
-    private String getMobName(int mType) {
-        if (mType == Mob.TYPE_CHICKEN) return "Курица";
-        if (mType == Mob.TYPE_PIG) return "Свинья";
-        if (mType == Mob.TYPE_ZOMBIE) return "Зомби";
-        if (mType == Mob.TYPE_SKELETON) return "Скелет";
-        if (mType == Mob.TYPE_BLAZE) return "Блейз";
-        return "Магма-куб";
-    }
-
     private void setSpawnerMob(int x, int y, int z, int mobType) {
         for (int i = 0; i < spawners.size(); i++) {
             int[] sp = (int[]) spawners.elementAt(i);
@@ -1434,7 +1425,6 @@ public class GameCanvas extends Canvas implements Runnable {
                     // Нажатие яйцом по спавнеру (64) меняет спавнящегося моба
                     if (hitX != -1 && getBlock(hitX, hitY, hitZ) == 64) {
                         setSpawnerMob(hitX, hitY, hitZ, eggMobType);
-                        chat.addMsg("Спавнер: " + getMobName(eggMobType));
                         if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
                         return;
                     }
