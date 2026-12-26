@@ -948,6 +948,17 @@ public class Renderer3D {
         float hw = m.width * 0.5f;
         float hd = m.depth * 0.5f;
         float h = m.height;
+        if (m.type == Mob.TYPE_MAGMA) {
+            if (!m.onGround) {
+                if (m.vy > 0.05f) {
+                    h *= 1.18f; hw *= 0.90f; hd *= 0.90f;
+                } else if (m.vy < -0.10f) {
+                    h *= 1.08f; hw *= 0.95f; hd *= 0.95f;
+                }
+            } else if (m.jumpCooldown > 0 && m.jumpCooldown <= 4) {
+                h *= 0.78f; hw *= 1.13f; hd *= 1.13f;
+            }
+        }
         float sM = (float) Math.sin(m.yaw);
         float cM = (float) Math.cos(m.yaw);
 

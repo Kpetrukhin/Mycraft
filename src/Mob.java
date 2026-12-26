@@ -17,6 +17,7 @@ public class Mob {
     public int panicTicks = 0;
     public int waitTicks = 0;
     public int attackCooldown = 0;
+    public int jumpCooldown = 0;
     public float targetX, targetZ;
     public boolean onGround = false;
 

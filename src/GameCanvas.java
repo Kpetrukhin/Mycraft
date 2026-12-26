@@ -867,6 +867,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (m.hurtTicks > 0) m.hurtTicks--;
             if (m.panicTicks > 0) m.panicTicks--;
             if (m.attackCooldown > 0) m.attackCooldown--;
+            if (m.jumpCooldown > 0 && m.onGround) m.jumpCooldown--;
 
             if (m.isHostile()) {
                 if (isDay) {
@@ -948,7 +949,40 @@ public class GameCanvas extends Canvas implements Runnable {
             float pdx = m.x - px, pdz = m.z - pz;
             if (pdx * pdx + pdz * pdz > activeDistSq) continue;
 
-            if (m.waitTicks > 0 && m.panicTicks <= 0) {
+            boolean isMagma = (m.type == Mob.TYPE_MAGMA);
+            if (isMagma) {
+                if (m.waitTicks > 0 && m.panicTicks <= 0 && m.onGround) {
+                    m.waitTicks--;
+                } else {
+                    float dx = m.targetX - m.x, dz = m.targetZ - m.z;
+                    float distSq = dx * dx + dz * dz;
+                    if (m.onGround && distSq < 0.25f) {
+                        m.waitTicks = 12 + rnd.nextInt(25);
+                        float ang = rnd.nextFloat() * 6.28f;
+                        float r = 2.0f + rnd.nextFloat() * 3.5f;
+                        m.targetX = Math.max(2f, Math.min(WorldGen.W - 2f, m.x + (float) Math.sin(ang) * r));
+                        m.targetZ = Math.max(2f, Math.min(WorldGen.D - 2f, m.z + (float) Math.cos(ang) * r));
+                    } else if (distSq >= 0.01f) {
+                        float dist = (float) Math.sqrt(distSq);
+                        m.yaw = fastAtan2(dx, dz);
+                        if (m.onGround && m.jumpCooldown == 0) {
+                            m.vy = (m.panicTicks > 0) ? 0.43f : 0.39f;
+                            m.onGround = false;
+                        }
+                        if (!m.onGround) {
+                            float spd = (m.panicTicks > 0) ? 0.16f : 0.10f;
+                            if (spd > dist) spd = dist;
+                            float mx = (dx / dist) * spd;
+                            float mz = (dz / dist) * spd;
+                            float hw = m.width * 0.45f;
+                            byte bx = getBlock((int) Math.floor(m.x + mx + (mx > 0 ? hw : -hw)), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z));
+                            byte bz = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z + mz + (mz > 0 ? hw : -hw)));
+                            if (isPassableBlock(bx)) m.x += mx;
+                            if (isPassableBlock(bz)) m.z += mz;
+                        }
+                    }
+                }
+            } else if (m.waitTicks > 0 && m.panicTicks <= 0) {
                 m.waitTicks--;
             } else {
                 float dx = m.targetX - m.x, dz = m.targetZ - m.z;
@@ -991,6 +1025,9 @@ public class GameCanvas extends Canvas implements Runnable {
             } else {
                 if (m.vy < 0) {
                     m.y = (float) Math.floor(nextY) + 1.0f;
+                    if (isMagma && !m.onGround) {
+                        m.jumpCooldown = (m.panicTicks > 0) ? 5 : (10 + rnd.nextInt(12));
+                    }
                     m.onGround = true;
                 }
                 m.vy = 0;
