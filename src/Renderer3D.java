@@ -194,15 +194,23 @@ public class Renderer3D {
             blockIcons[b] = Image.createRGBImage(dst16, 16, 16, true);
         }
 
-        // Предметы из items.png (80x72 -> 10 столбцов x 9 строк = 90 предметов)
+        // Предметы из items.png (поддержка 72x72 = 9x9 и 80x72 = 10x9)
         try {
             Image iImg = Image.createImage("/items.png");
-            int cols = 10, rows = 9;
-            for (int r = 0; r < rows; r++) {
+            int cols = iImg.getWidth() / 8;
+            int rows = iImg.getHeight() / 8;
+            for (int r = 0; r < rows && r < 9; r++) {
                 for (int c = 0; c < cols; c++) {
-                    int idx = r * cols + c;
-                    if (idx >= ITEM_COUNT) break;
-                    int[] raw8 = new int[64];
+                    int idx;
+                    if (cols == 9) {
+                        if (c == 8) idx = r * 10 + 9;
+                        else if (r < 7) idx = r * 8 + c;
+                        else idx = r * 10 + c;
+                    } else {
+                        idx = r * cols + c;
+                    }
+                    if (idx < 0 || idx >= ITEM_COUNT) continue;
+                    int[] raw8 = itemTexRGB[idx][0];
                     iImg.getRGB(raw8, 0, 8, c * 8, r * 8, 8, 8);
                     int[] dst16 = new int[256];
                     for (int y = 0; y < 16; y++) {
@@ -213,6 +221,18 @@ public class Renderer3D {
                         }
                     }
                     itemIcons[idx] = Image.createRGBImage(dst16, 16, 16, true);
+                }
+            }
+            // Дублирующиеся позиции в ITEM_NAMES (162..169)
+            int[][] aliases = {
+                {61, 41}, {62, 50}, {63, 51}, {64, 54},
+                {65, 38}, {66, 46}, {67, 47}, {68, 54}
+            };
+            for (int i = 0; i < aliases.length; i++) {
+                int dst = aliases[i][0], src = aliases[i][1];
+                if (itemIcons[dst] == null && itemIcons[src] != null) {
+                    itemIcons[dst] = itemIcons[src];
+                    itemTexRGB[dst][0] = itemTexRGB[src][0];
                 }
             }
         } catch (Exception e) {}
