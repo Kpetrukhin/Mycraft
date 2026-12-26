@@ -246,7 +246,8 @@ public class GameCanvas extends Canvas implements Runnable {
             id == 111 || id == 112 || id == 113 || id == 114 || id == 115 || id == 116 ||
             id == 118 || id == 119 || id == 120 || id == 121 || id == 123 || id == 124 ||
             id == 126 || id == 127 || id == 128 || id == 129 || id == 131 || id == 132 ||
-            id == 137 || (id >= 143 && id <= 146) || id == 148 || id == 152 || id == 156 || id == 164) return 1;
+            id == 137 || (id >= 143 && id <= 146) || id == 148 || id == 152 || id == 156 ||
+            id == 160 || id == 164 || id == 166 || id == 170 || (id >= 180 && id <= 185)) return 1;
         return 64;
     }
     private void spawnInitialMobs() {
@@ -359,7 +360,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (w == 2) { outId = 22; outCnt = 1; } // 4 кирпича -> Кирпичи
         } else if (nonEmpty == 4 && singleItem == 140) {
             if (w == 2) { outId = 23; outCnt = 1; } // 4 комка глины -> Глина
-        } else if (nonEmpty == 4 && singleItem == 120) {
+        } else if (nonEmpty == 4 && singleItem == 163) {
             if (w == 2) { outId = 60; outCnt = 1; } // 4 незер-кварца -> Кварцевый блок
         } else if (nonEmpty == 2 && ((g[0] == 135 || g[0] == 122) && g[2] == 101 && w == 2)) {
             outId = 47; outCnt = 4; // Уголь + палка -> 4 факела
@@ -372,7 +373,7 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (nonEmpty == 9 && diamond == 9) { outId = 24; outCnt = 1; }
             else if (nonEmpty == 9 && nugget == 9) { outId = 136; outCnt = 1; }
             else if (nonEmpty == 9 && goldNug == 9) { outId = 187; outCnt = 1; } // 9 золотых самородков -> Золотой слиток
-            else if (nonEmpty == 9 && goldNug == 8 && g[4] == 108) { outId = 140; outCnt = 1; } // Яблоко + 8 золотых самородков -> Золотое яблоко
+            else if (nonEmpty == 9 && goldNug == 8 && g[4] == 138) { outId = 165; outCnt = 1; } // Яблоко + 8 золотых самородков -> Золотое яблоко
             else if (nonEmpty == 8 && cobble == 8 && g[4] == 0) { outId = 8; outCnt = 1; }
             else if (nonEmpty == 8 && planks == 8 && g[4] == 0) { outId = 19; outCnt = 1; }
             else if (nonEmpty == 3 && g[3] == 150 && g[4] == 150 && g[5] == 150) { outId = 149; outCnt = 1; } // 3 пшеницы -> Хлеб
@@ -388,7 +389,7 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (nonEmpty == 8 && diamond == 8 && g[1] == 0) { outId = 108; outCnt = 1; }
             else if (nonEmpty == 7 && diamond == 7 && g[4] == 0 && g[7] == 0) { outId = 107; outCnt = 1; }
             else if (nonEmpty == 4 && diamond == 4 && g[3] == 130 && g[5] == 130 && g[6] == 130 && g[8] == 130) { outId = 116; outCnt = 1; }
-            else if (nonEmpty == 5 && gold == 5 && g[0] == 187 && g[1] == 187 && g[2] == 187 && g[3] == 187 && g[5] == 187) { outId = 150; outCnt = 1; }
+            else if (nonEmpty == 5 && gold == 5 && g[0] == 187 && g[1] == 187 && g[2] == 187 && g[3] == 187 && g[5] == 187) { outId = 166; outCnt = 1; }
             else if (nonEmpty == 8 && gold == 8 && g[1] == 0) { outId = 160; outCnt = 1; }
             else if (nonEmpty == 7 && gold == 7 && g[4] == 0 && g[7] == 0) { outId = 170; outCnt = 1; }
             else if (nonEmpty == 4 && gold == 4 && g[3] == 187 && g[5] == 187 && g[6] == 187 && g[8] == 187) { outId = 180; outCnt = 1; }
@@ -423,8 +424,8 @@ public class GameCanvas extends Canvas implements Runnable {
                 else if (g[1] == 130 && g[4] == 130) { outId = 115; outCnt = 1; }
                 else if (g[1] == 187 && g[4] == 187) { outId = 181; outCnt = 1; }
             }
-            // Лук (148) — 3 палки дугой + 3 нити (110) справа
-            else if (nonEmpty == 6 && g[1] == 101 && g[3] == 101 && g[7] == 101 && g[2] == 110 && g[5] == 110 && g[8] == 110) { outId = 148; outCnt = 1; }
+            // Лук (148) — 3 палки дугой + 3 нити (162) справа
+            else if (nonEmpty == 6 && g[1] == 101 && g[3] == 101 && g[7] == 101 && g[2] == 162 && g[5] == 162 && g[8] == 162) { outId = 148; outCnt = 1; }
             // Стрелы (147) — кремень сверху, палка по центру, перо снизу -> 4 шт.
             else if (nonEmpty == 3 && g[1] == 153 && g[4] == 101 && g[7] == 109) { outId = 147; outCnt = 4; }
         }
@@ -582,19 +583,19 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private int getArmorDefense() {
         int def = 0;
-        if (armorItem[0] == 150 || armorItem[0] == 143) def += 2; else if (armorItem[0] == 145) def += 3;
-        if (armorItem[1] == 160) def += 5; else if (armorItem[1] == 144) def += 6; else if (armorItem[1] == 146) def += 8;
-        if (armorItem[2] == 170) def += 3; else if (armorItem[2] == 153) def += 5; else if (armorItem[2] == 155) def += 6;
-        if (armorItem[3] == 180) def += 1; else if (armorItem[3] == 154) def += 2; else if (armorItem[3] == 156) def += 3;
+        if (armorItem[0] == 166 || armorItem[0] == 146) def += 2; else if (armorItem[0] == 156) def += 3;
+        if (armorItem[1] == 160) def += 5; else if (armorItem[1] == 145) def += 6; else if (armorItem[1] == 108) def += 8;
+        if (armorItem[2] == 170) def += 3; else if (armorItem[2] == 144) def += 5; else if (armorItem[2] == 107) def += 6;
+        if (armorItem[3] == 180) def += 1; else if (armorItem[3] == 143) def += 2; else if (armorItem[3] == 116) def += 3;
         return def;
     }
 
     private int getSwordDamage() {
         int held = invItem[25 + selectedSlot];
         if (held == 115) return 8; // Алмазный
-        if (held == 139) return 7; // Железный
-        if (held == 132) return 6; // Каменный
-        if (held == 107 || held == 181) return 5; // Деревянный и Золотой
+        if (held == 137) return 7; // Железный
+        if (held == 126) return 6; // Каменный
+        if (held == 120 || held == 181) return 5; // Деревянный и Золотой
         return 2;
     }
 
@@ -1295,7 +1296,7 @@ public class GameCanvas extends Canvas implements Runnable {
         if (b == 24) return (hasIronPick || hasDiamPick) ? 24 : 0; // Алмаз. блок
         if (b == 30) return hasDiamPick ? 30 : 0; // Обсидиан — только алмазной киркой!
         if (b == 56) return hasAnyPick ? 188 : 0; // Незер золотая руда -> Рудное золото (188)
-        if (b == 59) return hasAnyPick ? 120 : 0; // Незер-кварц руда -> Кварц (120)
+        if (b == 59) return hasAnyPick ? 163 : 0; // Незер-кварц руда -> Кварц (163)
         if ((b >= 53 && b <= 55) || (b >= 60 && b <= 63)) return hasAnyPick ? b : 0;
         if (b == 57) return (hasStonePick || hasIronPick || hasDiamPick) ? 57 : 0;
         if (b == 58) return (hasStonePick || hasIronPick || hasDiamPick) ? 58 : 0;
@@ -2008,8 +2009,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     }
                 }
 
-                // Зажигалка / огниво (152, 164): поджигает блоки, создавая огонь (44)
-                if (item == 152 || item == 164) {
+                // Зажигалка / огниво (152): поджигает блоки, создавая огонь (44)
+                if (item == 152) {
                     if (hitX != -1) {
                         byte hb = getBlock(hitX, hitY, hitZ);
                         if (hb == 46 || hb == 65 || (hb >= 40 && hb <= 43)) {
@@ -2048,7 +2049,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
 
     
-                if (item == 140) {
+                if (item == 165) {
                     hp = 20;
                     hunger = 20;
                     if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
@@ -2093,7 +2094,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (!isCreative) { invItem[hotIdx] = 114; invCount[hotIdx] = 1; }
                     return;
                 }
-                if (item == 130 && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
+                if (item == 164 && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
                     waterSys.setLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, (byte) 32);
                     if (!isCreative) { invItem[hotIdx] = 114; invCount[hotIdx] = 1; }
@@ -2103,7 +2104,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     byte fluid = getBlock(placeX, placeY, placeZ);
                     if (fluid == 18 || fluid == 32) {
                         setBlock(placeX, placeY, placeZ, (byte) 0);
-                        if (!isCreative) { invItem[hotIdx] = (fluid == 18) ? 106 : 130; invCount[hotIdx] = 1; }
+                        if (!isCreative) { invItem[hotIdx] = (fluid == 18) ? 106 : 164; invCount[hotIdx] = 1; }
                         return;
                     }
                 }
@@ -2559,10 +2560,11 @@ public class GameCanvas extends Canvas implements Runnable {
                 int hotIdx = 20 + menuSlot;
                 int expectedIron = 146 - invCursor;
                 int expectedDiam = (invCursor == 0) ? 156 : (invCursor == 1 ? 108 : (invCursor == 2 ? 107 : 116));
+                int expectedGold = (invCursor == 0) ? 166 : (invCursor == 1 ? 160 : (invCursor == 2 ? 170 : 180));
                 if (armorItem[invCursor] > 0) {
                     addItemToInventory(armorItem[invCursor]);
                     armorItem[invCursor] = 0;
-                } else if (invItem[hotIdx] == expectedIron || invItem[hotIdx] == expectedDiam) {
+                } else if (invItem[hotIdx] == expectedIron || invItem[hotIdx] == expectedDiam || invItem[hotIdx] == expectedGold) {
                     armorItem[invCursor] = invItem[hotIdx];
                     invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
                 }

@@ -354,7 +354,7 @@ public class WorldGen {
         if (name.equals("porkchop")) return 117;
         if (name.equals("stone_shovel")) return 118;
         if (name.equals("stone_axe")) return 119;
-        if (name.equals("wood_sword") || name.equals("nether_quartz")) return 120;
+        if (name.equals("wood_sword")) return 120;
         if (name.equals("iron_pickaxe")) return 121;
         if (name.equals("charcoal")) return 122;
         if (name.equals("diamond_pickaxe")) return 123;
@@ -364,7 +364,7 @@ public class WorldGen {
         if (name.equals("stone_pickaxe")) return 127;
         if (name.equals("stone_hoe")) return 128;
         if (name.equals("iron_shovel")) return 129;
-        if (name.equals("diamond") || name.equals("lava_bucket")) return 130;
+        if (name.equals("diamond")) return 130;
         if (name.equals("diamond_axe")) return 131;
         if (name.equals("diamond_hoe")) return 132;
         if (name.equals("chicken")) return 133;
@@ -374,7 +374,7 @@ public class WorldGen {
         if (name.equals("iron_sword")) return 137;
         if (name.equals("apple")) return 138;
         if (name.equals("rotten_flesh")) return 139;
-        if (name.equals("clay_ball") || name.equals("golden_apple")) return 140;
+        if (name.equals("clay_ball")) return 140;
         if (name.equals("iron_nugget")) return 141;
         if (name.equals("raw_iron")) return 142;
         if (name.equals("iron_boots")) return 143;
@@ -384,7 +384,7 @@ public class WorldGen {
         if (name.equals("arrow")) return 147;
         if (name.equals("bow")) return 148;
         if (name.equals("bread")) return 149;
-        if (name.equals("wheat") || name.equals("golden_helmet") || name.equals("gold_helmet")) return 150;
+        if (name.equals("wheat")) return 150;
         if (name.equals("seeds")) return 151;
         if (name.equals("flint_and_steel")) return 152;
         if (name.equals("flint")) return 153;
@@ -392,6 +392,11 @@ public class WorldGen {
         if (name.equals("bone")) return 155;
         if (name.equals("diamond_helmet")) return 156;
         if (name.equals("golden_chestplate") || name.equals("gold_chestplate")) return 160;
+        if (name.equals("string")) return 162;
+        if (name.equals("nether_quartz")) return 163;
+        if (name.equals("lava_bucket")) return 164;
+        if (name.equals("golden_apple")) return 165;
+        if (name.equals("golden_helmet") || name.equals("gold_helmet")) return 166;
         if (name.equals("golden_leggings") || name.equals("gold_leggings")) return 170;
         if (name.equals("spawn_zombie")) return 171;
         if (name.equals("spawn_skeleton")) return 172;

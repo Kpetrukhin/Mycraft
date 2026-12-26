@@ -233,9 +233,16 @@ public class Renderer3D {
                 for (int c = 0; c < cols; c++) {
                     int idx;
                     if (cols == 9) {
-                        if (c == 8) idx = r * 10 + 9;
-                        else if (r < 7) idx = r * 8 + c;
-                        else idx = r * 10 + c;
+                        if (c == 8) {
+                            // Колонка 8: r=0..4 -> 162..166 (Нить, Кварц, Ведро лавы, Золотое яблоко, Золотой шлем)
+                            // r=5..8 -> 160, 170, 180, 190 (Золотая броня и Яйцо магма-куба)
+                            if (r < 5) idx = 61 + r;
+                            else idx = (r - 5) * 10 + 59;
+                        } else if (r < 7) {
+                            idx = r * 8 + c;
+                        } else {
+                            idx = r * 10 + c;
+                        }
                     } else {
                         idx = r * cols + c;
                     }
@@ -251,18 +258,6 @@ public class Renderer3D {
                         }
                     }
                     itemIcons[idx] = Image.createRGBImage(dst16, 16, 16, true);
-                }
-            }
-            // Дублирующиеся позиции в ITEM_NAMES (162..169)
-            int[][] aliases = {
-                {61, 41}, {62, 50}, {63, 51}, {64, 54},
-                {65, 38}, {66, 46}, {67, 47}, {68, 54}
-            };
-            for (int i = 0; i < aliases.length; i++) {
-                int dst = aliases[i][0], src = aliases[i][1];
-                if (itemIcons[dst] == null && itemIcons[src] != null) {
-                    itemIcons[dst] = itemIcons[src];
-                    itemTexRGB[dst][0] = itemTexRGB[src][0];
                 }
             }
         } catch (Exception e) {}

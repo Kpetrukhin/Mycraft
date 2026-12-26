@@ -23,7 +23,7 @@ public class ChatSystem {
         "/give nether_gold_ore 64", "/give raw_gold_block 64", "/give raw_iron_block 64",
         "/give nether_quartz_ore 64", "/give quartz_block 64", "/give quartz_pillar 64",
         "/give quartz_bricks 64", "/give end_stone 64", "/give spawner 64", "/give oak_sapling 64",
-        "/give stick 64", "/give feather 64", "/give porkchop 64", "/give cooked_porkchop 64",
+        "/give stick 64", "/give string 64", "/give feather 64", "/give porkchop 64", "/give cooked_porkchop 64",
         "/give chicken 64", "/give cooked_chicken 64", "/give apple 64", "/give golden_apple 64",
         "/give bread 64", "/give wheat 64", "/give seeds 64", "/give rotten_flesh 64",
         "/give bone 64", "/give arrow 64", "/give bow 1", "/give flint_and_steel 1",
