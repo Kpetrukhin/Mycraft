@@ -9,6 +9,7 @@ public class Renderer3D {
     private byte[] visMark;
     private int[] ffQueue;
     private float spinAngle = 0f;
+    private Vector currentSpawners = null;
 
     public int[][][] texRGB = new int[MAX_BLOCK_ID + 1][4][64];
     public int[] furnaceLitFront = new int[64];
@@ -441,8 +442,8 @@ public class Renderer3D {
             drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
 
-            // Крутящаяся мини-моделька Блейза внутри спавнера
-            drawMiniBlazeInSpawner(x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            // Крутящаяся мини-моделька моба внутри спавнера
+            drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 65 Саженец дуба: крест X (как высокая трава)
@@ -513,10 +514,11 @@ public class Renderer3D {
         }
     }
 
-    public void render(Graphics g, int fullW, int fullH, int resScale, byte[] blocks, byte[] liqLvl, Vector drops, Vector mobs, Vector arrows,
+    public void render(Graphics g, int fullW, int fullH, int resScale, byte[] blocks, byte[] liqLvl, Vector drops, Vector mobs, Vector arrows, Vector spawners,
                        float px, float eyeY, float pz, float yaw, float pitch,
                        int texDist, int lodDist, int worldTime,
                        int hitX, int hitY, int hitZ, boolean headInWater) {
+        this.currentSpawners = spawners;
         if (resScale != 1 && resScale != 2 && resScale != 4) resScale = 1;
         sw = Math.max(16, fullW / resScale);
         sh = Math.max(16, fullH / resScale);
@@ -771,21 +773,39 @@ public class Renderer3D {
         float dSq = dx * dx + dz * dz;
         return dSq > 6.25f && dSq <= texDistSq;
     }
-    private void drawMiniBlazeInSpawner(float mx, float my, float mz, float angle,
+    private int getSpawnerMobType(int x, int y, int z) {
+        if (currentSpawners != null) {
+            for (int i = 0; i < currentSpawners.size(); i++) {
+                int[] sp = (int[]) currentSpawners.elementAt(i);
+                if (sp[0] == x && sp[1] == y && sp[2] == z) return sp[3];
+            }
+        }
+        return Mob.TYPE_BLAZE;
+    }
+
+    private void drawMiniMobInSpawner(int mobType, float mx, float my, float mz, float angle,
         float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+        if (mobType < 0 || mobType >= 6) mobType = Mob.TYPE_BLAZE;
         float hw = 0.16f, hh = 0.42f;
+        if (mobType == Mob.TYPE_CHICKEN) { hw = 0.15f; hh = 0.22f; }
+        else if (mobType == Mob.TYPE_PIG) { hw = 0.19f; hh = 0.24f; }
+        else if (mobType == Mob.TYPE_MAGMA) { hw = 0.19f; hh = 0.36f; }
+        else if (mobType == Mob.TYPE_SKELETON) { hw = 0.13f; hh = 0.44f; }
         float s = (float) Math.sin(angle), c = (float) Math.cos(angle);
         float rx1 = -hw * c - (-hw) * s, rz1 = -hw * s + (-hw) * c;
         float rx2 =  hw * c - (-hw) * s, rz2 =  hw * s + (-hw) * c;
         float rx3 =  hw * c -   hw  * s, rz3 =  hw * s +   hw  * c;
         float rx4 = -hw * c -   hw  * s, rz4 = -hw * s +   hw  * c;
-    
-        int[] frontTex = mobTexRGB[4][2];
-        int[] sideTex  = mobTexRGB[4][1];
+
+        int[] topTex   = mobTexRGB[mobType][0];
+        int[] sideTex  = mobTexRGB[mobType][1];
+        int[] frontTex = mobTexRGB[mobType][2];
+        int[] backTex  = mobTexRGB[mobType][3];
         drawFaceTexAlpha(mx + rx1, my + hh, mz + rz1, mx + rx2, my + hh, mz + rz2, mx + rx2, my, mz + rz2, mx + rx1, my, mz + rz1, frontTex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, sideTex,  false, 0.9f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, backTex,  false, 0.9f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
         drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx1, my + hh, mz + rz1, mx + rx1, my, mz + rz1, mx + rx4, my, mz + rz4, sideTex,  false, 0.85f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
         drawFaceTexAlpha(mx + rx2, my + hh, mz + rz2, mx + rx3, my + hh, mz + rz3, mx + rx3, my, mz + rz3, mx + rx2, my, mz + rz2, sideTex,  false, 0.85f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx3, my + hh, mz + rz3, mx + rx2, my + hh, mz + rz2, mx + rx1, my + hh, mz + rz1, topTex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
     

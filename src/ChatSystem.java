@@ -4,6 +4,7 @@ public class ChatSystem {
     public static final String[] SUGGESTIONS = {
         "/gm 0", "/gm 1", "/gm s", "/gm c",
         "/time set 0", "/time set 6000", "/time set 13000", "/time set 18000",
+        "/gamerule entitycount 20", "/gamerule entitycount 64",
         "/give grass 64", "/give dirt 64", "/give stone 64", "/give log 64", "/give leaves 64",
         "/give diamond_ore 64", "/give iron_ore 64", "/give coal_ore 64", "/give cobblestone 64", "/give planks 64"
     };
@@ -97,6 +98,27 @@ public class ChatSystem {
             }
             for (int i = 0; i < count; i++) game.addItemToInventory(id);
             addMsg("Выдано: " + bName + " x" + count);
+        } else if (cmd.equals("/gamerule")) {
+            if (args.size() < 3) {
+                addMsg("Исп: /gamerule entitycount <2-256>");
+                return;
+            }
+            String rule = ((String) args.elementAt(1)).toLowerCase();
+            if (rule.equals("entitycount")) {
+                try {
+                    int val = Integer.parseInt((String) args.elementAt(2));
+                    if (val < 2 || val > 256) {
+                        addMsg("Значение: от 2 до 256!");
+                        return;
+                    }
+                    game.maxEntities = val;
+                    addMsg("entitycount = " + val);
+                } catch (Exception e) {
+                    addMsg("Ошибка числа (2-256)");
+                }
+            } else {
+                addMsg("Неизвестное правило: " + rule);
+            }
         } else {
             addMsg("Неизвестная команда: " + cmd);
         }

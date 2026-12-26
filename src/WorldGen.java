@@ -374,8 +374,11 @@ public class WorldGen {
         if (name.equals("brick")) return 154;
         if (name.equals("bone")) return 155;
         if (name.equals("diamond_helmet")) return 156;
-        if (name.equals("spawn_zombie")) return 157;
-        if (name.equals("spawn_skeleton")) return 158;
+        if (name.equals("spawner")) return 64;
+        if (name.equals("spawn_zombie")) return 171;
+        if (name.equals("spawn_skeleton")) return 172;
+        if (name.equals("spawn_blaze")) return 173;
+        if (name.equals("spawn_magma")) return 190;
         return 0;
     }
 

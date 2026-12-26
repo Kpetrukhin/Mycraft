@@ -10,7 +10,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private static final int ST_WORKBENCH = 10, ST_FURNACE = 11, ST_CHEST = 12, ST_DEAD = 13;
 
     private static final int INP_RENDER = 1, INP_WNAME = 2, INP_PATTERN = 3;
-    private static final int INP_TIME = 4, INP_CHAT = 5, INP_LOD = 6, INP_WSIZE = 7;
+    private static final int INP_TIME = 4, INP_CHAT = 5, INP_LOD = 6, INP_WSIZE = 7, INP_ENTITYCOUNT = 8;
 
     private MainMidlet midlet;
     private Renderer3D renderer;
@@ -50,7 +50,9 @@ public class GameCanvas extends Canvas implements Runnable {
     private Vector drops = new Vector();
     private Vector mobs = new Vector();
     private Vector arrows = new Vector();
-       
+    private Vector spawners = new Vector();
+
+    public int maxEntities = 20;
     public int worldTime = 1000;
 
     private float px = 8.5f, py = 25.0f, pz = 8.5f;
@@ -147,6 +149,13 @@ public class GameCanvas extends Canvas implements Runnable {
             customPattern = tr;
         } else if (target == INP_TIME) {
             try { int t = Integer.parseInt(tr); if (t >= 0) { worldTime = t % 24001; renderer.forceLightUpdate(); } } catch (Exception e) {}
+        } else if (target == INP_ENTITYCOUNT) {
+            try {
+                int val = Integer.parseInt(tr);
+                if (val < 2) val = 2;
+                if (val > 256) val = 256;
+                maxEntities = val;
+            } catch (Exception e) {}
         } else if (target == INP_CHAT) {
             chat.draft = text;
             chat.sugIdx = 0;
@@ -196,13 +205,14 @@ public class GameCanvas extends Canvas implements Runnable {
             id == 111 || id == 112 || id == 113 || id == 114 || id == 115 || id == 116 ||
             id == 118 || id == 119 || id == 120 || id == 121 || id == 123 || id == 124 ||
             id == 126 || id == 127 || id == 128 || id == 129 || id == 131 || id == 132 ||
-            id == 137 || (id >= 143 && id <= 146) || id == 148 || id == 152 || id == 156) return 1;
+            id == 137 || (id >= 143 && id <= 146) || id == 148 || id == 152 || id == 156 || id == 164) return 1;
         return 64;
     }
     private void spawnInitialMobs() {
         mobs.removeAllElements();
         int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
         int count = Math.max(6, (WorldGen.W * WorldGen.D) / 80);
+        if (count > maxEntities) count = maxEntities;
         for (int i = 0; i < count; i++) {
             int mx, mz;
             if (i == 0) { mx = cx + 3; mz = cz + 3; }
@@ -498,10 +508,10 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private int getArmorDefense() {
         int def = 0;
-        if (invItem[30] == 157) def += 1; else if (invItem[30] == 150 || invItem[30] == 143) def += 2; else if (invItem[30] == 145) def += 3;
-        if (invItem[31] == 158) def += 3; else if (invItem[31] == 160) def += 5; else if (invItem[31] == 144) def += 6; else if (invItem[31] == 146) def += 8;
-        if (invItem[32] == 159) def += 2; else if (invItem[32] == 170) def += 3; else if (invItem[32] == 153) def += 5; else if (invItem[32] == 155) def += 6;
-        if (invItem[33] == 161 || invItem[33] == 180) def += 1; else if (invItem[33] == 154) def += 2; else if (invItem[33] == 156) def += 3;
+        if (armorItem[0] == 150 || armorItem[0] == 143) def += 2; else if (armorItem[0] == 145) def += 3;
+        if (armorItem[1] == 160) def += 5; else if (armorItem[1] == 144) def += 6; else if (armorItem[1] == 146) def += 8;
+        if (armorItem[2] == 170) def += 3; else if (armorItem[2] == 153) def += 5; else if (armorItem[2] == 155) def += 6;
+        if (armorItem[3] == 180) def += 1; else if (armorItem[3] == 154) def += 2; else if (armorItem[3] == 156) def += 3;
         return def;
     }
 
@@ -597,7 +607,7 @@ public class GameCanvas extends Canvas implements Runnable {
         }
 
         // Ночной спавн Зомби (13000..23000)
-        if (worldTime >= 13000 && worldTime <= 23000 && mobs.size() < 12 && rnd.nextInt(160) == 0) {
+        if (worldTime >= 13000 && worldTime <= 23000 && mobs.size() < Math.min(12, maxEntities) && rnd.nextInt(160) == 0) {
             float ang = rnd.nextFloat() * 6.28f;
             float dist = 7f + rnd.nextFloat() * 6f;
             int zx = (int) (px + (float) Math.sin(ang) * dist);
@@ -722,6 +732,7 @@ public class GameCanvas extends Canvas implements Runnable {
         
         updateRaycast();
         updateDrops();
+        tickSpawners();
         updateMobs();
         updateArrows();
                 
@@ -1130,8 +1141,116 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private void setBlock(int x, int y, int z, byte id) {
         if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
-        blocks[(y * WorldGen.D + z) * WorldGen.W + x] = id;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        byte oldId = blocks[idx];
+        blocks[idx] = id;
+        if (oldId == 64 && id != 64) {
+            removeSpawner(x, y, z);
+        } else if (oldId != 64 && id == 64) {
+            setSpawnerMob(x, y, z, Mob.TYPE_BLAZE);
+        }
         waterSys.notifyAround(blocks, x, y, z);
+    }
+
+    private int getMobTypeFromEgg(int item) {
+        if (item == 102) return Mob.TYPE_CHICKEN;
+        if (item == 110) return Mob.TYPE_PIG;
+        if (item == 171) return Mob.TYPE_ZOMBIE;
+        if (item == 172) return Mob.TYPE_SKELETON;
+        if (item == 173) return Mob.TYPE_BLAZE;
+        if (item == 190) return Mob.TYPE_MAGMA;
+        return -1;
+    }
+
+    private String getMobName(int mType) {
+        if (mType == Mob.TYPE_CHICKEN) return "Курица";
+        if (mType == Mob.TYPE_PIG) return "Свинья";
+        if (mType == Mob.TYPE_ZOMBIE) return "Зомби";
+        if (mType == Mob.TYPE_SKELETON) return "Скелет";
+        if (mType == Mob.TYPE_BLAZE) return "Блейз";
+        return "Магма-куб";
+    }
+
+    private void setSpawnerMob(int x, int y, int z, int mobType) {
+        for (int i = 0; i < spawners.size(); i++) {
+            int[] sp = (int[]) spawners.elementAt(i);
+            if (sp[0] == x && sp[1] == y && sp[2] == z) {
+                sp[3] = mobType;
+                sp[4] = 40;
+                return;
+            }
+        }
+        spawners.addElement(new int[]{x, y, z, mobType, 40});
+    }
+
+    private void removeSpawner(int x, int y, int z) {
+        for (int i = spawners.size() - 1; i >= 0; i--) {
+            int[] sp = (int[]) spawners.elementAt(i);
+            if (sp[0] == x && sp[1] == y && sp[2] == z) {
+                spawners.removeElementAt(i);
+            }
+        }
+    }
+
+    private void scanSpawners() {
+        spawners.removeAllElements();
+        if (blocks == null) return;
+        int idx = 0;
+        for (int y = 0; y < WorldGen.H; y++) {
+            for (int z = 0; z < WorldGen.D; z++) {
+                for (int x = 0; x < WorldGen.W; x++, idx++) {
+                    if (blocks[idx] == 64) {
+                        spawners.addElement(new int[]{x, y, z, Mob.TYPE_BLAZE, 40});
+                    }
+                }
+            }
+        }
+    }
+
+    private void tickSpawners() {
+        if (spawners.size() == 0) return;
+        float eyeY = py + getEyeHeight();
+        int loadedR = renderDist;
+        int loadedRSq = loadedR * loadedR;
+        for (int i = spawners.size() - 1; i >= 0; i--) {
+            int[] sp = (int[]) spawners.elementAt(i);
+            int sx = sp[0], sy = sp[1], sz = sp[2];
+            if (sx < 0 || sx >= WorldGen.W || sy < 0 || sy >= WorldGen.H || sz < 0 || sz >= WorldGen.D ||
+                getBlock(sx, sy, sz) != 64) {
+                spawners.removeElementAt(i);
+                continue;
+            }
+            float dx = (sx + 0.5f) - px;
+            float dy = (sy + 0.5f) - eyeY;
+            float dz = (sz + 0.5f) - pz;
+            float horizDistSq = dx * dx + dz * dz;
+            float dist3DSq = horizDistSq + dy * dy;
+
+            // Спавнер работает только в прогруженной зоне и максимум в 5 блоках от игрока
+            boolean inLoadedZone = (horizDistSq <= loadedRSq) &&
+                                   (Math.abs(dx) <= loadedR) &&
+                                   (Math.abs(dy) <= loadedR) &&
+                                   (Math.abs(dz) <= loadedR);
+            if (!inLoadedZone || dist3DSq > 25.0f) continue;
+
+            if (mobs.size() >= maxEntities) continue;
+
+            sp[4]--;
+            if (sp[4] <= 0) {
+                sp[4] = 80 + rnd.nextInt(60);
+                int mType = sp[3];
+                for (int attempt = 0; attempt < 6; attempt++) {
+                    int mx = sx + rnd.nextInt(5) - 2;
+                    int my = sy + rnd.nextInt(3) - 1;
+                    int mz = sz + rnd.nextInt(5) - 2;
+                    if (mx < 0 || mx >= WorldGen.W || my < 1 || my >= WorldGen.H - 2 || mz < 0 || mz >= WorldGen.D) continue;
+                    if (isPassableBlock(getBlock(mx, my, mz)) && isPassableBlock(getBlock(mx, my + 1, mz))) {
+                        mobs.addElement(new Mob(mType, mx + 0.5f, my + 0.05f, mz + 0.5f));
+                        break;
+                    }
+                }
+            }
+        }
     }
     private void updateRaycast() {
         hitX = -1; placeX = -1;
@@ -1159,7 +1278,7 @@ public class GameCanvas extends Canvas implements Runnable {
         int sw = getWidth(), sh = getHeight();
         if (state == ST_GAME) {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
-            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater);
+            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater);
             if (state == ST_GAME) {
                 MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, chat.log, showFps, currentFps, isCreative, hp, hunger);
             }
@@ -1168,7 +1287,7 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (state == ST_SETTINGS) {
             MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
         } else if (state == ST_CHEATS) {
-            MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, cheatsIdx);
+            MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, maxEntities, cheatsIdx);
         } else if (state == ST_WORLDS) {
             MenuUI.drawWorlds(g, sw, sh, worlds, worldIdx);
         } else if (state == ST_DEL_WORLD) {
@@ -1257,13 +1376,28 @@ public class GameCanvas extends Canvas implements Runnable {
                     }
                 }
 
-                if (item == 152 && placeX != -1 && getBlock(placeX, placeY, placeZ) == 0) {
-                    setBlock(placeX, placeY, placeZ, (byte) 44);
+                // Зажигалка / огниво (152, 164): поджигает блоки, создавая огонь (44)
+                if (item == 152 || item == 164) {
+                    if (hitX != -1) {
+                        byte hb = getBlock(hitX, hitY, hitZ);
+                        if (hb == 46 || hb == 65 || (hb >= 40 && hb <= 43)) {
+                            setBlock(hitX, hitY, hitZ, (byte) 44);
+                            return;
+                        }
+                    }
+                    if (placeX != -1 && placeY >= 0 && placeY < WorldGen.H &&
+                        placeX >= 0 && placeX < WorldGen.W && placeZ >= 0 && placeZ < WorldGen.D) {
+                        byte pb = getBlock(placeX, placeY, placeZ);
+                        if (pb == 0 || pb == 46 || pb == 65 || (pb >= 40 && pb <= 43)) {
+                            setBlock(placeX, placeY, placeZ, (byte) 44);
+                            return;
+                        }
+                    }
                     return;
                 }
                 // Лук (148): стреляет стрелой (147) по нажатию 3
                 if (item == 148) {
-                    if (isCreative || consumeItemFromInv(147)) {
+                    if (arrows.size() < maxEntities && (isCreative || consumeItemFromInv(147))) {
                         float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
                         float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
                         float spdA = 0.65f;
@@ -1295,16 +1429,24 @@ public class GameCanvas extends Canvas implements Runnable {
                     return;
                 }
 
-                if ((item == 102 || item == 110 || item == 157 || item == 158 || item == 171 || item == 172 || item == 173 || item == 190) && placeX != -1) {
-                    int mType = Mob.TYPE_CHICKEN;
-                    if (item == 110) mType = Mob.TYPE_PIG;
-                    else if (item == 157 || item == 171) mType = Mob.TYPE_ZOMBIE;
-                    else if (item == 158 || item == 172) mType = Mob.TYPE_SKELETON;
-                    else if (item == 173) mType = Mob.TYPE_BLAZE;
-                    else if (item == 190) mType = Mob.TYPE_MAGMA;
-                    mobs.addElement(new Mob(mType, placeX + 0.5f, placeY + 0.05f, placeZ + 0.5f));
-                    if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
-                    return;
+                int eggMobType = getMobTypeFromEgg(item);
+                if (eggMobType != -1) {
+                    // Нажатие яйцом по спавнеру (64) меняет спавнящегося моба
+                    if (hitX != -1 && getBlock(hitX, hitY, hitZ) == 64) {
+                        setSpawnerMob(hitX, hitY, hitZ, eggMobType);
+                        chat.addMsg("Спавнер: " + getMobName(eggMobType));
+                        if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
+                        return;
+                    }
+                    if (placeX != -1) {
+                        if (mobs.size() >= maxEntities) {
+                            chat.addMsg("Лимит сущностей: " + maxEntities);
+                            return;
+                        }
+                        mobs.addElement(new Mob(eggMobType, placeX + 0.5f, placeY + 0.05f, placeZ + 0.5f));
+                        if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
+                        return;
+                    }
                 }
 
                 if (item == 106 && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
@@ -1528,11 +1670,12 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } else if (state == ST_CHEATS) {
             if (keyCode == KEY_POUND) { state = ST_SETTINGS; return; }
-            if (action == UP) cheatsIdx = (cheatsIdx + 2) % 3;
-            else if (action == DOWN) cheatsIdx = (cheatsIdx + 1) % 3;
+            if (action == UP) cheatsIdx = (cheatsIdx + 3) % 4;
+            else if (action == DOWN) cheatsIdx = (cheatsIdx + 1) % 4;
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (cheatsIdx == 0) midlet.openInput("Время (0-24000)", String.valueOf(worldTime), 5, true, INP_TIME);
                 else if (cheatsIdx == 1) { isCreative = !isCreative; if (!isCreative) isFlying = false; }
+                else if (cheatsIdx == 2) midlet.openInput("Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
                 else state = ST_SETTINGS;
             }
         } else if (state == ST_WORLDS) {
@@ -1548,6 +1691,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     blocks = WorldGen.loadWorld(currentWorldName);
                     if (blocks == null) blocks = WorldGen.generate(16, 0, null);
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                    scanSpawners();
                     initInventoryForMode();
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
@@ -1577,6 +1721,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     currentWorldName = newWorldName;
                     blocks = WorldGen.generate(newWorldSize, templateType, customPattern);
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                    spawners.removeAllElements();
                     WorldGen.saveWorld(currentWorldName, blocks);
                     initInventoryForMode();
                     spawnInitialMobs();
@@ -1598,6 +1743,9 @@ public class GameCanvas extends Canvas implements Runnable {
     }     
     
     private void updateDrops() {
+        while (drops.size() > maxEntities) {
+            drops.removeElementAt(0);
+        }
         for (int i = drops.size() - 1; i >= 0; i--) {
             DroppedItem d = (DroppedItem) drops.elementAt(i);
             d.ageTicks++;
@@ -1675,7 +1823,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 invCount[hotIdx] = 64;
             }
         } else if (effTab == 2) {
-            int max = Renderer3D.ITEM_COUNT;
+            int max = MenuUI.CREATIVE_ITEMS.length;
             if (action == LEFT) invCursor = (invCursor + max - 1) % max;
             else if (action == RIGHT) invCursor = (invCursor + 1) % max;
             else if (action == UP) {
@@ -1688,7 +1836,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (invCursor + 10 < max) invCursor += 10;
                 else invCursor = invCursor % 10;
             } else if (action == FIRE || keyCode == KEY_NUM5) {
-                int id = Renderer3D.ITEM_START + invCursor;
+                int id = MenuUI.CREATIVE_ITEMS[invCursor];
                 int hotIdx = 20 + menuSlot;
                 invItem[hotIdx] = id;
                 invCount[hotIdx] = getMaxStack(id);
