@@ -81,10 +81,11 @@ public class Renderer3D {
                 {48,24,1}, // 15 Деревян. блок
                 {56,24,2}, // 16 Верстак (лицо на 64,24)
                 {72,0,1},  // 17 Железный блок
+                {0,0,0},   // 18 Вода (загружается из blocksa.png)
                 {72,24,2}, // 19 Сундук (лицо на 80,24)
                 {56,0,2},  // 20 Печка (поворот)
                 // Ряд 3 (y = 48):
-                {80,0,1},  // 21 Гравий (на 80,0 — если там вода, просто поставь воде {80,0,1})
+                {80,0,1},  // 21 Гравий
                 {0,48,1},  // 22 Кирпичи
                 {8,48,1},  // 23 Глина
                 {16,48,1}, // 24 Алмазный блок
@@ -98,12 +99,13 @@ public class Renderer3D {
                 {80,48,1}  // 32 Лава
             };
             for (int id = 1; id <= 32; id++) {
+                if (id == 18) continue;
                 int bx = map1to32[id][0], by = map1to32[id][1], hasFront = map1to32[id][2];
                 img.getRGB(texRGB[id][0], 0, 8, bx, by, 8, 8);
                 img.getRGB(texRGB[id][1], 0, 8, bx, by + 8, 8, 8);
                 img.getRGB(texRGB[id][2], 0, 8, bx, by + 16, 8, 8);
                 if (hasFront == 2 && bx + 8 <= img.getWidth()) {
-                    img.getRGB(texRGB[id][3], 0, 8, bx + 8, by + 8, 8, 8);
+                    img.getRGB(texRGB[id][3], 0, 8, bx + 8, by, 8, 8);
                 } else {
                     img.getRGB(texRGB[id][3], 0, 8, bx, by + 8, 8, 8);
                 }
@@ -119,37 +121,43 @@ public class Renderer3D {
                     img.getRGB(texRGB[bid][3], 0, 8, bx, 80, 8, 8);
                 }
             }
-            // Горящая печка (33..36) и сундуки (37..39)
-            if (img.getWidth() >= 88 && img.getHeight() >= 72) {
-                img.getRGB(furnaceLitFront, 0, 8, 72, 48, 8, 8);
+            // Горящая печка (33..36) — лицевая грань с огнём на (64, 8)
+            if (img.getWidth() >= 72 && img.getHeight() >= 16) {
+                img.getRGB(furnaceLitFront, 0, 8, 64, 8, 8, 8);
             }
+            // Лава (32): в blocks.png заполнена только верхняя клетка (80, 48)
+            System.arraycopy(texRGB[32][0], 0, texRGB[32][1], 0, 64);
+            System.arraycopy(texRGB[32][0], 0, texRGB[32][2], 0, 64);
+            System.arraycopy(texRGB[32][0], 0, texRGB[32][3], 0, 64);
         } catch (Exception e) {}
 
         // Спецблоки из blocksa.png (40x32)
         try {
             Image aImg = Image.createImage("/blocksa.png");
-            // 40..43 Пшеница
+            // 40..43 Пшеница (0,0; 8,0; 16,0; 24,0)
             for (int st = 0; st < 4; st++) aImg.getRGB(texRGB[40 + st][0], 0, 8, st * 8, 0, 8, 8);
-            // 44 Огонь, 45 Стекло, 46 Трава, 47 Факел
+            // 44 Огонь (32,0), 45 Стекло (16,8), 46 Трава (32,8)
             aImg.getRGB(texRGB[44][0], 0, 8, 32, 0, 8, 8);
-            aImg.getRGB(texRGB[45][0], 0, 8, 0, 8, 8, 8);
-            aImg.getRGB(texRGB[46][0], 0, 8, 8, 8, 8, 8);
-            aImg.getRGB(texRGB[47][0], 0, 8, 16, 8, 8, 8);
-            aImg.getRGB(texRGB[47][1], 0, 8, 16, 16, 8, 8);
-            // 48 Кактус (верх 24,8; бок 24,16; низ 8,24)
-            aImg.getRGB(texRGB[48][0], 0, 8, 24, 8, 8, 8);
-            aImg.getRGB(texRGB[48][1], 0, 8, 24, 16, 8, 8);
+            aImg.getRGB(texRGB[45][0], 0, 8, 16, 8, 8, 8);
+            aImg.getRGB(texRGB[46][0], 0, 8, 32, 8, 8, 8);
+            // 47 Факел (верх 0,8; бок 0,16)
+            aImg.getRGB(texRGB[47][0], 0, 8, 0, 8, 8, 8);
+            aImg.getRGB(texRGB[47][1], 0, 8, 0, 16, 8, 8);
+            // 48 Кактус (верх 8,8; бок 8,16; низ 8,24)
+            aImg.getRGB(texRGB[48][0], 0, 8, 8, 8, 8, 8);
+            aImg.getRGB(texRGB[48][1], 0, 8, 8, 16, 8, 8);
             aImg.getRGB(texRGB[48][2], 0, 8, 8, 24, 8, 8);
-            // 49 Дверь (верх 32,8; низ 32,16; торец 0,24)
-            aImg.getRGB(texRGB[49][0], 0, 8, 32, 8, 8, 8);
-            aImg.getRGB(texRGB[49][1], 0, 8, 32, 16, 8, 8);
-            aImg.getRGB(texRGB[49][2], 0, 8, 0, 24, 8, 8);
-            // 50 Лестница, 51 Портал в Ад
-            aImg.getRGB(texRGB[50][0], 0, 8, 0, 16, 8, 8);
-            aImg.getRGB(texRGB[51][0], 0, 8, 8, 16, 8, 8);
-            // 18 Вода (24,24), 64 Спавнер мобов (16,16), 65 Саженец дуба (16,24)
-            aImg.getRGB(texRGB[18][0], 0, 8, 24, 24, 8, 8);
-            aImg.getRGB(texRGB[18][1], 0, 8, 24, 24, 8, 8);
+            // 49 Дверь (верх 24,8; низ 24,16; торец 24,24)
+            aImg.getRGB(texRGB[49][0], 0, 8, 24, 8, 8, 8);
+            aImg.getRGB(texRGB[49][1], 0, 8, 24, 16, 8, 8);
+            aImg.getRGB(texRGB[49][2], 0, 8, 24, 24, 8, 8);
+            // 50 Лестница (32,16), 51 Портал в Ад (32,24)
+            aImg.getRGB(texRGB[50][0], 0, 8, 32, 16, 8, 8);
+            aImg.getRGB(texRGB[51][0], 0, 8, 32, 24, 8, 8);
+            // 18 Вода (0,24), 64 Спавнер мобов (16,16), 65 Саженец дуба (16,24)
+            aImg.getRGB(texRGB[18][0], 0, 8, 0, 24, 8, 8);
+            aImg.getRGB(texRGB[18][1], 0, 8, 0, 24, 8, 8);
+            System.arraycopy(texRGB[18][0], 0, texRGB[18][2], 0, 64);
             aImg.getRGB(texRGB[64][0], 0, 8, 16, 16, 8, 8);
             aImg.getRGB(texRGB[65][0], 0, 8, 16, 24, 8, 8);
         } catch (Exception e) {}
@@ -172,7 +180,8 @@ public class Renderer3D {
                 lodBaseRGB[b][side] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
             }
             int iconFace = 1;
-            if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
+            if (b == 8 || b == 16 || b == 19 || b == 20) iconFace = 3;
+            else if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || b == 64 || b == 65 || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
             int[] src8 = texRGB[tb][iconFace];
             int[] dst16 = new int[256];
             for (int y = 0; y < 16; y++) {
@@ -611,8 +620,8 @@ public class Renderer3D {
                         continue;
                     }
 
-                    // Нестандартные/прозрачные блоки (40..52) в ЛОДах скрыты
-                    if (id >= 40 && id <= 52) {
+                    // Нестандартные/прозрачные блоки (40..52, 64, 65) в ЛОДах скрыты
+                    if ((id >= 40 && id <= 52) || id == 64 || id == 65) {
                         if (!isLod) drawSpecialBlock(id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         continue;
                     }
@@ -931,14 +940,15 @@ public class Renderer3D {
         if (minX >= maxX || minY >= maxY) return;
 
         boolean isItem = (d.itemId >= ITEM_START);
-        boolean alphaDrop = isItem || (d.itemId >= 40 && d.itemId <= 51);
+        boolean alphaDrop = isItem || (d.itemId >= 40 && d.itemId <= 51) || d.itemId == 64 || d.itemId == 65;
         int[] tex;
         if (isItem) {
             int idx = d.itemId - ITEM_START;
             if (idx < 0 || idx >= ITEM_COUNT) return;
             tex = itemTexRGB[idx][0];
         } else {
-            int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19) ? 3 : ((d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || (d.itemId >= 40 && d.itemId <= 51)) ? 0 : 1);
+            int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19 || d.itemId == 20) ? 3
+                : ((d.itemId == 1 || d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || d.itemId == 64 || d.itemId == 65 || (d.itemId >= 40 && d.itemId <= 51 && d.itemId != 47 && d.itemId != 48 && d.itemId != 49)) ? 0 : 1);
             tex = texRGB[d.itemId][iconFace];
         }
         int shInt = (int) (light * 256);
