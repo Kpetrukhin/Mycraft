@@ -14,6 +14,7 @@
     'MainMidlet.java',
     'MenuUI.java',
     'Mob.java',
+    'NetherGen.java',
     'Renderer3D.java',
     'ScreenMessage.java',
     'WaterSystem.java',

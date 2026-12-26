@@ -32,6 +32,7 @@ public class Renderer3D {
     public Image menuBgTile = null;
 
     private int lastLightBucket = -1;
+    private boolean lastInNether = false;
     private float cachedDayLight = 1.0f;
     private int cachedSkyColor = 0xFF87CEEB;
 
@@ -316,16 +317,22 @@ public class Renderer3D {
         return 0.25f + 0.75f * ((worldTime - 22000) / 2000f);
     }
 
-    private void updateLazyLightIfNeeded(int worldTime) {
-        int bucket = worldTime / 200;
-        if (bucket == lastLightBucket) return;
+    private void updateLazyLightIfNeeded(int worldTime, boolean inNether) {
+        int bucket = inNether ? -2 : (worldTime / 200);
+        if (bucket == lastLightBucket && inNether == lastInNether) return;
         lastLightBucket = bucket;
-        cachedDayLight = calcDayLight(bucket * 200);
+        lastInNether = inNether;
 
-        int sr = (int) (135 * cachedDayLight);
-        int sg = (int) (206 * cachedDayLight);
-        int sb = (int) (235 * cachedDayLight + 20 * (1f - cachedDayLight));
-        cachedSkyColor = 0xFF000000 | (sr << 16) | (sg << 8) | sb;
+        if (inNether) {
+            cachedDayLight = 0.72f;
+            cachedSkyColor = 0xFF3E0A0A;
+        } else {
+            cachedDayLight = calcDayLight(bucket * 200);
+            int sr = (int) (135 * cachedDayLight);
+            int sg = (int) (206 * cachedDayLight);
+            int sb = (int) (235 * cachedDayLight + 20 * (1f - cachedDayLight));
+            cachedSkyColor = 0xFF000000 | (sr << 16) | (sg << 8) | sb;
+        }
 
         float[] sideShades = {1.0f, 0.55f, 0.82f, 0.82f, 0.72f, 0.72f};
         for (int b = 1; b <= MAX_BLOCK_ID; b++) {
@@ -370,7 +377,7 @@ public class Renderer3D {
         return false;
     }
 
-    private void drawSpecialBlock(int id, int x, int y, int z, float light,
+    private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, float light,
                                   float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
         // 40..44 (пшеница 0..3, огонь) и 46 (трава) — крест X
         if ((id >= 40 && id <= 44) || id == 46) {
@@ -453,11 +460,22 @@ public class Renderer3D {
             drawFaceTexAlpha(x + 1, y + 1, z + 0.92f, x, y + 1, z + 0.92f, x, y, z + 0.92f, x + 1, y, z + 0.92f, tex, false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 51 Портал в Ад
+        // 51 Портал в Ад (ориентация по X или Z в зависимости от рамки)
         if (id == 51) {
             int[] tex = texRGB[51][0];
-            drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            byte xM = getRawBlk(blocks, x - 1, y, z);
+            byte xP = getRawBlk(blocks, x + 1, y, z);
+            byte zM = getRawBlk(blocks, x, y, z - 1);
+            byte zP = getRawBlk(blocks, x, y, z + 1);
+            boolean hasX = (xM == 51 || xM == 30 || xP == 51 || xP == 30);
+            boolean hasZ = (zM == 51 || zM == 30 || zP == 51 || zP == 30);
+            if (hasZ && !hasX) {
+                drawFaceTex(x + 0.5f, y + 1, z, x + 0.5f, y + 1, z + 1, x + 0.5f, y, z + 1, x + 0.5f, y, z, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x + 0.5f, y + 1, z + 1, x + 0.5f, y + 1, z, x + 0.5f, y, z, x + 0.5f, y, z + 1, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            } else {
+                drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            }
             return;
         }
         // 64 Спавнер мобов: прозрачная решётка со всех 6 сторон + крутящийся мини-Блейз внутри
@@ -631,7 +649,8 @@ public class Renderer3D {
     public void render(Graphics g, int fullW, int fullH, int resScale, byte[] blocks, byte[] liqLvl, Vector drops, Vector mobs, Vector arrows, Vector spawners,
                        float px, float eyeY, float pz, float yaw, float pitch,
                        int texDist, int lodDist, int worldTime,
-                       int hitX, int hitY, int hitZ, boolean headInWater) {
+                       int hitX, int hitY, int hitZ, boolean headInWater,
+                       int portalTicks, boolean inNether) {
         this.currentSpawners = spawners;
         if (resScale != 1 && resScale != 2 && resScale != 4) resScale = 1;
         sw = Math.max(16, fullW / resScale);
@@ -644,7 +663,7 @@ public class Renderer3D {
         }
         screenBuf = smallBuf;
 
-        updateLazyLightIfNeeded(worldTime);
+        updateLazyLightIfNeeded(worldTime, inNether);
         float liveDayLight = cachedDayLight;
         spinAngle = worldTime * 0.18f;
 
@@ -771,7 +790,7 @@ public class Renderer3D {
                     }
 
                     if ((id >= 40 && id <= 52) || id == 64 || id == 65) {
-                        if (!isLod) drawSpecialBlock(id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (!isLod) drawSpecialBlock(blocks, id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         continue;
                     }
 
@@ -885,6 +904,28 @@ public class Renderer3D {
                 int gr = ((c >> 8) & 0xFF) >> 1;
                 int b = (((c & 0xFF) * 3) >> 2) + 64;
                 if (b > 255) b = 255;
+                screenBuf[i] = 0xFF000000 | (r << 16) | (gr << 8) | b;
+            }
+        }
+
+        if (portalTicks > 0) {
+            int pProg = (portalTicks > 100) ? 100 : portalTicks;
+            int alpha = (pProg * 240) / 100;
+            int invA = 256 - alpha;
+            int pulse = (int) (Math.sin(portalTicks * 0.35f) * 18);
+            int pR = 162 + pulse;
+            if (pR < 0) pR = 0; else if (pR > 255) pR = 255;
+            int pG = 20;
+            int pB = 224 + (pulse >> 1);
+            if (pB < 0) pB = 0; else if (pB > 255) pB = 255;
+            int prA = pR * alpha;
+            int pgA = pG * alpha;
+            int pbA = pB * alpha;
+            for (int i = 0; i < bufLen; i++) {
+                int c = screenBuf[i];
+                int r = ((((c >> 16) & 0xFF) * invA) + prA) >> 8;
+                int gr = ((((c >> 8) & 0xFF) * invA) + pgA) >> 8;
+                int b = (((c & 0xFF) * invA) + pbA) >> 8;
                 screenBuf[i] = 0xFF000000 | (r << 16) | (gr << 8) | b;
             }
         }

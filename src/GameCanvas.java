@@ -47,11 +47,26 @@ public class GameCanvas extends Canvas implements Runnable {
     private String customPattern = "bedrock:1,stone:10,dirt:3,grass:1";
 
     private byte[] blocks;
+    private byte[] overworldBlocks;
+    private byte[] netherBlocks;
+    private boolean inNether = false;
+    private boolean portalUpdating = false;
+    private int portalTicks = 0;
+    private boolean portalCooldown = false;
+    private int netherChestX = -1, netherChestY = -1, netherChestZ = -1;
     private int[] roofHeight;
-    private Vector drops = new Vector();
-    private Vector mobs = new Vector();
-    private Vector arrows = new Vector();
-    private Vector spawners = new Vector();
+    private Vector overworldDrops = new Vector();
+    private Vector netherDrops = new Vector();
+    private Vector overworldMobs = new Vector();
+    private Vector netherMobs = new Vector();
+    private Vector overworldArrows = new Vector();
+    private Vector netherArrows = new Vector();
+    private Vector overworldSpawners = new Vector();
+    private Vector netherSpawners = new Vector();
+    private Vector drops = overworldDrops;
+    private Vector mobs = overworldMobs;
+    private Vector arrows = overworldArrows;
+    private Vector spawners = overworldSpawners;
 
     public int maxEntities = 20;
     public int worldTime = 1000;
@@ -88,7 +103,9 @@ public class GameCanvas extends Canvas implements Runnable {
     private int[] chestItem = new int[35];
     private int[] chestCount = new int[35];
     private int chestCursor = 0;
-    private Hashtable chestStorage = new Hashtable();
+    private Hashtable overworldChests = new Hashtable();
+    private Hashtable netherChests = new Hashtable();
+    private Hashtable chestStorage = overworldChests;
     private int openChestX = -1, openChestY = -1, openChestZ = -1;
     private void openChestAt(int x, int y, int z) {
         openChestX = x; openChestY = y; openChestZ = z;
@@ -175,7 +192,30 @@ public class GameCanvas extends Canvas implements Runnable {
         menuSlot = 5;
         drops.removeAllElements();
         arrows.removeAllElements();
-        chestStorage.clear();        
+        chestStorage.clear();
+    }
+
+    private void resetDimensionState() {
+        inNether = false;
+        portalUpdating = false;
+        portalTicks = 0;
+        portalCooldown = false;
+        netherChestX = -1; netherChestY = -1; netherChestZ = -1;
+        overworldDrops.removeAllElements();
+        netherDrops.removeAllElements();
+        overworldMobs.removeAllElements();
+        netherMobs.removeAllElements();
+        overworldArrows.removeAllElements();
+        netherArrows.removeAllElements();
+        overworldSpawners.removeAllElements();
+        netherSpawners.removeAllElements();
+        overworldChests.clear();
+        netherChests.clear();
+        drops = overworldDrops;
+        mobs = overworldMobs;
+        arrows = overworldArrows;
+        spawners = overworldSpawners;
+        chestStorage = overworldChests;
     }
 
     public void addItemToInventory(int itemId) {
@@ -646,8 +686,8 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
 
-        // Ночной спавн Зомби (13000..23000)
-        if (worldTime >= 13000 && worldTime <= 23000 && mobs.size() < Math.min(12, maxEntities) && rnd.nextInt(160) == 0) {
+        // Ночной спавн Зомби (13000..23000) только в обычном мире
+        if (!inNether && worldTime >= 13000 && worldTime <= 23000 && mobs.size() < Math.min(12, maxEntities) && rnd.nextInt(160) == 0) {
             float ang = rnd.nextFloat() * 6.28f;
             float dist = 7f + rnd.nextFloat() * 6f;
             int zx = (int) (px + (float) Math.sin(ang) * dist);
@@ -769,7 +809,23 @@ public class GameCanvas extends Canvas implements Runnable {
         }
         if (py < -5) { py = findSafeSpawnY((int) px, (int) pz); vy = 0; }
 
-        
+        int[] touchedPortal = findTouchedPortalBlock();
+        if (touchedPortal != null) {
+            if (!portalCooldown) {
+                portalTicks++;
+                if (portalTicks >= 100) {
+                    switchDimension(touchedPortal[0], touchedPortal[1], touchedPortal[2]);
+                    return;
+                }
+            }
+        } else {
+            portalCooldown = false;
+            if (portalTicks > 0) {
+                portalTicks -= 4;
+                if (portalTicks < 0) portalTicks = 0;
+            }
+        }
+
         updateRaycast();
         updateDrops();
         tickSpawners();
@@ -1402,6 +1458,339 @@ public class GameCanvas extends Canvas implements Runnable {
             setSpawnerMob(x, y, z, Mob.TYPE_BLAZE);
         }
         waterSys.notifyAround(blocks, x, y, z);
+        if (!portalUpdating) {
+            if (id == 44) {
+                tryLightPortal(x, y, z);
+            } else if ((oldId == 30 && id != 30) || (oldId == 51 && id == 0)) {
+                extinguishAdjacentPortals(x, y, z);
+            }
+        }
+    }
+
+    private boolean isPortalInteriorReplaceable(byte b) {
+        return b == 0 || b == 44 || b == 51;
+    }
+
+    private boolean tryLightPortal(int fx, int fy, int fz) {
+        if (tryLightPortalAxis(fx, fy, fz, true)) return true;
+        return tryLightPortalAxis(fx, fy, fz, false);
+    }
+
+    private boolean tryLightPortalAxis(int fx, int fy, int fz, boolean axisX) {
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        if (fx < 0 || fx >= W || fy < 0 || fy >= H || fz < 0 || fz >= D) return false;
+        if (!isPortalInteriorReplaceable(getBlock(fx, fy, fz))) return false;
+
+        int maxSpan = 21;
+        // Поиск нижней и верхней границы из обсидиана (30)
+        int minY = fy;
+        int steps = 0;
+        while (minY > 0 && isPortalInteriorReplaceable(getBlock(fx, minY - 1, fz)) && steps < maxSpan) {
+            minY--; steps++;
+        }
+        if (minY <= 0 || getBlock(fx, minY - 1, fz) != 30) return false;
+
+        int maxY = fy;
+        steps = 0;
+        while (maxY < H - 1 && isPortalInteriorReplaceable(getBlock(fx, maxY + 1, fz)) && steps < maxSpan) {
+            maxY++; steps++;
+        }
+        if (maxY >= H - 1 || getBlock(fx, maxY + 1, fz) != 30) return false;
+
+        int ph = maxY - minY + 1;
+        if (ph < 3 || ph > maxSpan) return false;
+
+        // Поиск левой и правой границы из обсидиана (30)
+        int fH = axisX ? fx : fz;
+        int maxHBound = axisX ? (W - 1) : (D - 1);
+        int minH = fH;
+        steps = 0;
+        while (minH > 0 && steps < maxSpan) {
+            int cx = axisX ? (minH - 1) : fx;
+            int cz = axisX ? fz : (minH - 1);
+            if (!isPortalInteriorReplaceable(getBlock(cx, fy, cz))) break;
+            minH--; steps++;
+        }
+        int lx = axisX ? (minH - 1) : fx;
+        int lz = axisX ? fz : (minH - 1);
+        if (minH <= 0 || getBlock(lx, fy, lz) != 30) return false;
+
+        int maxH = fH;
+        steps = 0;
+        while (maxH < maxHBound && steps < maxSpan) {
+            int cx = axisX ? (maxH + 1) : fx;
+            int cz = axisX ? fz : (maxH + 1);
+            if (!isPortalInteriorReplaceable(getBlock(cx, fy, cz))) break;
+            maxH++; steps++;
+        }
+        int rx = axisX ? (maxH + 1) : fx;
+        int rz = axisX ? fz : (maxH + 1);
+        if (maxH >= maxHBound || getBlock(rx, fy, rz) != 30) return false;
+
+        int pw = maxH - minH + 1;
+        if (pw < 2 || pw > maxSpan) return false;
+
+        // Проверка рамки (углы необязательны, как в оригинале)
+        for (int h = minH; h <= maxH; h++) {
+            int cx = axisX ? h : fx;
+            int cz = axisX ? fz : h;
+            if (getBlock(cx, minY - 1, cz) != 30) return false;
+            if (getBlock(cx, maxY + 1, cz) != 30) return false;
+        }
+        for (int y = minY; y <= maxY; y++) {
+            if (getBlock(lx, y, lz) != 30) return false;
+            if (getBlock(rx, y, rz) != 30) return false;
+        }
+
+        // Проверка, что внутри только воздух, огонь или уже портал
+        for (int y = minY; y <= maxY; y++) {
+            for (int h = minH; h <= maxH; h++) {
+                int cx = axisX ? h : fx;
+                int cz = axisX ? fz : h;
+                if (!isPortalInteriorReplaceable(getBlock(cx, y, cz))) return false;
+            }
+        }
+
+        // Заполняем внутреннее пространство блоками портала (51)
+        portalUpdating = true;
+        for (int y = minY; y <= maxY; y++) {
+            for (int h = minH; h <= maxH; h++) {
+                int cx = axisX ? h : fx;
+                int cz = axisX ? fz : h;
+                setBlock(cx, y, cz, (byte) 51);
+            }
+        }
+        portalUpdating = false;
+        ScreenMessage.show(ScreenMessage.MSG_PORTAL_LIT);
+        return true;
+    }
+
+    private void extinguishAdjacentPortals(int x, int y, int z) {
+        int[][] dirs = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        boolean hasPortalNeighbor = false;
+        for (int d = 0; d < 6; d++) {
+            if (getBlock(x + dirs[d][0], y + dirs[d][1], z + dirs[d][2]) == 51) {
+                hasPortalNeighbor = true;
+                break;
+            }
+        }
+        if (!hasPortalNeighbor) return;
+
+        int[] qx = new int[64];
+        int[] qy = new int[64];
+        int[] qz = new int[64];
+        int head = 0, tail = 0;
+        portalUpdating = true;
+        for (int d = 0; d < 6; d++) {
+            int nx = x + dirs[d][0], ny = y + dirs[d][1], nz = z + dirs[d][2];
+            if (getBlock(nx, ny, nz) == 51 && tail < 64) {
+                setBlock(nx, ny, nz, (byte) 0);
+                qx[tail] = nx; qy[tail] = ny; qz[tail] = nz;
+                tail++;
+            }
+        }
+        while (head < tail) {
+            int cx = qx[head], cy = qy[head], cz = qz[head];
+            head++;
+            for (int d = 0; d < 6; d++) {
+                int nx = cx + dirs[d][0], ny = cy + dirs[d][1], nz = cz + dirs[d][2];
+                if (getBlock(nx, ny, nz) == 51 && tail < 64) {
+                    setBlock(nx, ny, nz, (byte) 0);
+                    qx[tail] = nx; qy[tail] = ny; qz[tail] = nz;
+                    tail++;
+                }
+            }
+        }
+        portalUpdating = false;
+    }
+
+    private int[] findTouchedPortalBlock() {
+        int y0 = (int) Math.floor(py + 0.1f);
+        int y1 = (int) Math.floor(py + getPlayerHeight() - 0.1f);
+        float r = 0.28f;
+        int x0 = (int) Math.floor(px - r), x1 = (int) Math.floor(px + r);
+        int z0 = (int) Math.floor(pz - r), z1 = (int) Math.floor(pz + r);
+        for (int yy = y0; yy <= y1; yy++) {
+            for (int zz = z0; zz <= z1; zz++) {
+                for (int xx = x0; xx <= x1; xx++) {
+                    if (getBlock(xx, yy, zz) == 51) {
+                        return new int[]{xx, yy, zz};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private int[] findPortalFrame(int tx, int ty, int tz) {
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        boolean hasX = (getBlock(tx - 1, ty, tz) == 51 || getBlock(tx + 1, ty, tz) == 51);
+        boolean hasZ = (getBlock(tx, ty, tz - 1) == 51 || getBlock(tx, ty, tz + 1) == 51);
+        boolean axisX = !(hasZ && !hasX);
+
+        int minY = ty, maxY = ty;
+        while (minY > 1 && getBlock(tx, minY - 1, tz) == 51) minY--;
+        while (maxY < H - 2 && getBlock(tx, maxY + 1, tz) == 51) maxY++;
+        int ph = maxY - minY + 1;
+
+        int minH = axisX ? tx : tz;
+        int maxH = minH;
+        if (axisX) {
+            while (minH > 1 && getBlock(minH - 1, ty, tz) == 51) minH--;
+            while (maxH < W - 2 && getBlock(maxH + 1, ty, tz) == 51) maxH++;
+        } else {
+            while (minH > 1 && getBlock(tx, ty, minH - 1) == 51) minH--;
+            while (maxH < D - 2 && getBlock(tx, ty, maxH + 1) == 51) maxH++;
+        }
+        int pw = maxH - minH + 1;
+
+        if (pw < 2) pw = 2;
+        if (pw > 21) pw = 21;
+        if (ph < 3) ph = 3;
+        if (ph > 21) ph = 21;
+
+        int minX = axisX ? minH : tx;
+        int minZ = axisX ? tz : minH;
+
+        if (axisX) {
+            if (minX < 1) minX = 1;
+            if (minX + pw > W - 1) minX = Math.max(1, W - 1 - pw);
+            if (minZ < 1) minZ = 1;
+            if (minZ >= D - 1) minZ = D - 2;
+        } else {
+            if (minZ < 1) minZ = 1;
+            if (minZ + pw > D - 1) minZ = Math.max(1, D - 1 - pw);
+            if (minX < 1) minX = 1;
+            if (minX >= W - 1) minX = W - 2;
+        }
+        if (minY < 2) minY = 2;
+        if (minY + ph > H - 2) minY = Math.max(2, H - 2 - ph);
+
+        return new int[]{minX, minY, minZ, axisX ? 1 : 0, pw, ph};
+    }
+
+    private boolean isProtectedStructureBlock(byte b) {
+        return b == 19 || (b >= 37 && b <= 39) || b == 64;
+    }
+
+    private void ensurePortalAt(int minX, int minY, int minZ, boolean axisX, int pw, int ph) {
+        // Если на этих координатах уже есть активный портал — не перестраиваем
+        boolean alreadyExists = true;
+        for (int y = minY; y < minY + ph; y++) {
+            for (int h = 0; h < pw; h++) {
+                int cx = axisX ? (minX + h) : minX;
+                int cz = axisX ? minZ : (minZ + h);
+                if (getBlock(cx, y, cz) != 51) {
+                    alreadyExists = false;
+                    break;
+                }
+            }
+            if (!alreadyExists) break;
+        }
+        if (alreadyExists) return;
+
+        portalUpdating = true;
+        // Обсидиановая рамка (не затирает сундук или спавнер крепости)
+        for (int h = -1; h <= pw; h++) {
+            int cx = axisX ? (minX + h) : minX;
+            int cz = axisX ? minZ : (minZ + h);
+            if (!isProtectedStructureBlock(getBlock(cx, minY - 1, cz))) setBlock(cx, minY - 1, cz, (byte) 30);
+            if (!isProtectedStructureBlock(getBlock(cx, minY + ph, cz))) setBlock(cx, minY + ph, cz, (byte) 30);
+        }
+        for (int y = minY; y < minY + ph; y++) {
+            int lx = axisX ? (minX - 1) : minX;
+            int lz = axisX ? minZ : (minZ - 1);
+            int rx = axisX ? (minX + pw) : minX;
+            int rz = axisX ? minZ : (minZ + pw);
+            if (!isProtectedStructureBlock(getBlock(lx, y, lz))) setBlock(lx, y, lz, (byte) 30);
+            if (!isProtectedStructureBlock(getBlock(rx, y, rz))) setBlock(rx, y, rz, (byte) 30);
+        }
+
+        // Заполнение порталом + безопасная площадка спереди и сзади
+        for (int h = 0; h < pw; h++) {
+            int cx = axisX ? (minX + h) : minX;
+            int cz = axisX ? minZ : (minZ + h);
+            for (int y = minY; y < minY + ph; y++) {
+                if (!isProtectedStructureBlock(getBlock(cx, y, cz))) setBlock(cx, y, cz, (byte) 51);
+            }
+            // Площадка и воздух для безопасного выхода из портала (в сторону ±1 по нормали)
+            int s1x = axisX ? cx : (cx - 1);
+            int s1z = axisX ? (cz - 1) : cz;
+            int s2x = axisX ? cx : (cx + 1);
+            int s2z = axisX ? (cz + 1) : cz;
+            if (isPassableBlock(getBlock(s1x, minY - 1, s1z))) setBlock(s1x, minY - 1, s1z, (byte) 30);
+            if (isPassableBlock(getBlock(s2x, minY - 1, s2z))) setBlock(s2x, minY - 1, s2z, (byte) 30);
+            for (int y = minY; y < minY + Math.min(2, ph); y++) {
+                if (!isProtectedStructureBlock(getBlock(s1x, y, s1z))) setBlock(s1x, y, s1z, (byte) 0);
+                if (!isProtectedStructureBlock(getBlock(s2x, y, s2z))) setBlock(s2x, y, s2z, (byte) 0);
+            }
+        }
+        portalUpdating = false;
+    }
+
+    private void switchDimension(int tx, int ty, int tz) {
+        int[] frame = findPortalFrame(tx, ty, tz);
+        int minX = frame[0], minY = frame[1], minZ = frame[2];
+        boolean axisX = (frame[3] == 1);
+        int pw = frame[4], ph = frame[5];
+
+        if (!inNether) {
+            overworldBlocks = blocks;
+            inNether = true;
+            boolean freshlyGenerated = false;
+            if (netherBlocks == null) {
+                netherBlocks = NetherGen.generate(WorldGen.W, minX, minY, minZ, axisX, pw, ph);
+                netherChests.clear();
+                if (NetherGen.fortressChestX != -1) {
+                    netherChestX = NetherGen.fortressChestX;
+                    netherChestY = NetherGen.fortressChestY;
+                    netherChestZ = NetherGen.fortressChestZ;
+                    String cKey = netherChestX + "," + netherChestY + "," + netherChestZ;
+                    int[][] cData = new int[2][35];
+                    cData[0][0] = 176; // Жемчуг Края (ender_pearl)
+                    cData[1][0] = 16;  // 16 штук
+                    netherChests.put(cKey, cData);
+                    NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, cData);
+                }
+                freshlyGenerated = true;
+            }
+            blocks = netherBlocks;
+            drops = netherDrops;
+            mobs = netherMobs;
+            arrows = netherArrows;
+            spawners = netherSpawners;
+            chestStorage = netherChests;
+            if (freshlyGenerated || spawners.size() == 0) scanSpawners();
+            ensurePortalAt(minX, minY, minZ, axisX, pw, ph);
+            ScreenMessage.show(ScreenMessage.MSG_ENTER_NETHER);
+        } else {
+            netherBlocks = blocks;
+            inNether = false;
+            if (overworldBlocks == null) overworldBlocks = WorldGen.generate(WorldGen.W, 0, null);
+            blocks = overworldBlocks;
+            drops = overworldDrops;
+            mobs = overworldMobs;
+            arrows = overworldArrows;
+            spawners = overworldSpawners;
+            chestStorage = overworldChests;
+            ensurePortalAt(minX, minY, minZ, axisX, pw, ph);
+            ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
+        }
+
+        waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+        rebuildRoofHeight();
+        renderer.markVisDirty();
+        renderer.forceLightUpdate();
+
+        px = axisX ? (minX + pw * 0.5f) : (minX + 0.5f);
+        pz = axisX ? (minZ + 0.5f) : (minZ + pw * 0.5f);
+        py = minY + 0.05f;
+        vy = 0f;
+        portalTicks = 0;
+        portalCooldown = true;
+        breakTicks = 0;
+        targetX = -1;
+        burnTicks = 0;
     }
 
     private int getMobTypeFromEgg(int item) {
@@ -1521,7 +1910,7 @@ public class GameCanvas extends Canvas implements Runnable {
         int sw = getWidth(), sh = getHeight();
         if (state == ST_GAME) {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
-            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater);
+            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether);
             if (state == ST_GAME) {
                 MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger);
             }
@@ -1891,7 +2280,20 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (pauseIdx == 0) state = ST_GAME;
                 else if (pauseIdx == 1) { settingsFromPause = true; settingsIdx = 0; state = ST_SETTINGS; }
-                else { WorldGen.saveWorld(currentWorldName, blocks); ScreenMessage.clear(); state = ST_MENU; }
+                else {
+                    if (!inNether) overworldBlocks = blocks;
+                    else netherBlocks = blocks;
+                    if (overworldBlocks != null) WorldGen.saveWorld(currentWorldName, overworldBlocks);
+                    if (netherBlocks != null) {
+                        NetherGen.saveNether(currentWorldName, netherBlocks);
+                        if (netherChestX != -1) {
+                            int[][] fcData = (int[][]) netherChests.get(netherChestX + "," + netherChestY + "," + netherChestZ);
+                            if (fcData != null) NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData);
+                        }
+                    }
+                    ScreenMessage.clear();
+                    state = ST_MENU;
+                }
             }
         } else if (state == ST_MENU) {
             if (action == UP) menuIdx = (menuIdx + 2) % 3;
@@ -1937,10 +2339,20 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (worldIdx == 0) { newWorldName = "World" + (worlds.size() + 1); createIdx = 0; state = ST_CREATE; }
                 else {
                     currentWorldName = (String) worlds.elementAt(worldIdx - 1);
-                    blocks = WorldGen.loadWorld(currentWorldName);
-                    if (blocks == null) blocks = WorldGen.generate(16, 0, null);
+                    resetDimensionState();
+                    overworldBlocks = WorldGen.loadWorld(currentWorldName);
+                    if (overworldBlocks == null) overworldBlocks = WorldGen.generate(16, 0, null);
+                    netherBlocks = NetherGen.loadNether(currentWorldName);
+                    if (netherBlocks != null) {
+                        int[] fc = NetherGen.loadFortressChest(currentWorldName, netherChests);
+                        if (fc != null) {
+                            netherChestX = fc[0]; netherChestY = fc[1]; netherChestZ = fc[2];
+                        }
+                    }
+                    blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();
+                    renderer.forceLightUpdate();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     scanSpawners();
                     initInventoryForMode();
@@ -1954,7 +2366,9 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (state == ST_DEL_WORLD) {
             if (keyCode == KEY_POUND) { state = ST_WORLDS; return; }
             if (action == FIRE || keyCode == KEY_NUM5) {
-                WorldGen.deleteWorld((String) worlds.elementAt(worldIdx - 1));
+                String delName = (String) worlds.elementAt(worldIdx - 1);
+                WorldGen.deleteWorld(delName);
+                NetherGen.deleteNether(delName);
                 worlds = WorldGen.listWorlds();
                 worldIdx = 0;
                 state = ST_WORLDS;
@@ -1971,12 +2385,17 @@ public class GameCanvas extends Canvas implements Runnable {
                 else if (createIdx == 4 && templateType == 2) midlet.openInput("Слои", customPattern, 120, false, INP_PATTERN);
                 else if (createIdx == 5) {
                     currentWorldName = newWorldName;
-                    blocks = WorldGen.generate(newWorldSize, templateType, customPattern);
+                    resetDimensionState();
+                    overworldBlocks = WorldGen.generate(newWorldSize, templateType, customPattern);
+                    netherBlocks = null;
+                    NetherGen.deleteNether(currentWorldName);
+                    blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();
+                    renderer.forceLightUpdate();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
-                    WorldGen.saveWorld(currentWorldName, blocks);
+                    WorldGen.saveWorld(currentWorldName, overworldBlocks);
                     initInventoryForMode();
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
@@ -1988,7 +2407,21 @@ public class GameCanvas extends Canvas implements Runnable {
         }
         if (state == ST_DEAD) {
              if (action == FIRE || keyCode == KEY_NUM5) {
-                 hp = 20; hunger = 20; burnTicks = 0;
+                 hp = 20; hunger = 20; burnTicks = 0; portalTicks = 0; portalCooldown = false;
+                 if (inNether && overworldBlocks != null) {
+                     netherBlocks = blocks;
+                     inNether = false;
+                     blocks = overworldBlocks;
+                     drops = overworldDrops;
+                     mobs = overworldMobs;
+                     arrows = overworldArrows;
+                     spawners = overworldSpawners;
+                     chestStorage = overworldChests;
+                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                     rebuildRoofHeight();
+                     renderer.markVisDirty();
+                     renderer.forceLightUpdate();
+                 }
                  int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                  px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz);
                  state = ST_GAME;

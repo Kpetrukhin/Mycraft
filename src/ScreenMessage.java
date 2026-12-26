@@ -28,6 +28,9 @@ public class ScreenMessage {
     public static final String MSG_ARROW_LIMIT = "Лимит стрел: ";
     public static final String MSG_NO_ARROWS = "Нет стрел!";
     public static final String MSG_SPAWNER_SET = "Спавнер обновлён";
+    public static final String MSG_PORTAL_LIT = "Портал в Ад зажжён!";
+    public static final String MSG_ENTER_NETHER = "Вы попали в Ад!";
+    public static final String MSG_ENTER_OVERWORLD = "Вы вернулись в обычный мир";
     public static final String MSG_USAGE_SUMMON = "Исп: /summon <моб> [кол-во]";
     public static final String MSG_UNKNOWN_MOB = "Неизвестный моб: ";
     public static final String MSG_SUMMONED = "Заспавнено: ";
