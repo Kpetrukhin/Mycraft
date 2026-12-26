@@ -628,7 +628,7 @@
     Integer: { parseInt: 'int' },
     System: { currentTimeMillis: 'long' },
     Math: { abs: 'float', min: 'float', max: 'float', sin: 'double', cos: 'double', sqrt: 'double', floor: 'double', ceil: 'double' },
-    String: { length: 'int', indexOf: 'int', charAt: 'char', equals: 'boolean', equalsIgnoreCase: 'boolean', startsWith: 'boolean', substring: 'String', trim: 'String', toLowerCase: 'String' }
+    String: { valueOf: 'String', length: 'int', indexOf: 'int', charAt: 'char', equals: 'boolean', equalsIgnoreCase: 'boolean', startsWith: 'boolean', substring: 'String', trim: 'String', toLowerCase: 'String' }
   };
 
   function compileSources(sources) {
@@ -901,6 +901,9 @@
             // Special Thread.sleep inside async run()
             if (node.callee.obj.kind === 'id' && node.callee.obj.name === 'Thread' && mName === 'sleep') {
               return (inAsync ? 'await ' : '') + 'Thread.sleep(' + argsJS.join(', ') + ')';
+            }
+            if (node.callee.obj.kind === 'id' && node.callee.obj.name === 'String' && mName === 'valueOf' && argsJS.length === 1) {
+              return 'J.strVal(' + argsJS[0] + ')';
             }
             // String methods
             if (mName === 'equals' && argsJS.length === 1) return 'J.strEq(' + objJS + ', ' + argsJS[0] + ')';

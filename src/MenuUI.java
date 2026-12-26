@@ -75,37 +75,69 @@ public class MenuUI {
     }
 
 
+    private static int sc(int v, int hudSize) {
+        return (v * hudSize + 50) / 100;
+    }
+
     public static void drawHUD(Graphics g, int sw, int sh,
                                int[] invItem, int[] invCount, int selectedSlot,
                                Renderer3D renderer, boolean crouching,
                                int breakTicks, int breakMax,
                                boolean showFps, int fps,
-                               boolean isCreative, int hp, int hunger) {
+                               boolean isCreative, int hp, int hunger, int hudSize) {
+        if (hudSize < 50) hudSize = 50;
+        if (hudSize > 300) hudSize = 300;
+
+        boolean useSmall = (hudSize < 85);
+        boolean useLarge = (hudSize >= 145);
+        int fontH = useSmall ? 9 : (useLarge ? 13 : 11);
+        int charW = useSmall ? 5 : (useLarge ? 7 : 6);
+        if (useSmall) {
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+        } else if (useLarge) {
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_LARGE));
+        } else {
+            g.setFont(Font.getDefaultFont());
+        }
+
         g.setColor(0xFFFFFFFF);
         int cx = sw / 2, cy = sh / 2;
-        g.drawLine(cx - 4, cy, cx + 4, cy);
-        g.drawLine(cx, cy - 4, cx, cy + 4);
+        int arm = Math.max(2, sc(4, hudSize));
+        int thick = (hudSize >= 150) ? Math.max(2, sc(1, hudSize)) : 1;
+        if (thick <= 1) {
+            g.drawLine(cx - arm, cy, cx + arm, cy);
+            g.drawLine(cx, cy - arm, cx, cy + arm);
+        } else {
+            g.fillRect(cx - arm, cy - thick / 2, arm * 2 + 1, thick);
+            g.fillRect(cx - thick / 2, cy - arm, thick, arm * 2 + 1);
+        }
 
         if (breakTicks > 0 && breakMax > 0) {
-            int bw = 40;
+            int bw = Math.min(sw - 8, Math.max(16, sc(40, hudSize)));
+            int bh = Math.max(2, sc(4, hudSize));
+            int pad = Math.max(1, sc(1, hudSize));
+            int by = cy + Math.max(4, sc(8, hudSize));
             int fill = (breakTicks * bw) / breakMax;
             g.setColor(0xFF000000);
-            g.fillRect(cx - bw / 2 - 1, cy + 8, bw + 2, 6);
+            g.fillRect(cx - bw / 2 - pad, by, bw + pad * 2, bh + pad * 2);
             g.setColor(0xFF4CAF50);
-            g.fillRect(cx - bw / 2, cy + 9, fill, 4);
+            g.fillRect(cx - bw / 2, by + pad, fill, bh);
         }
 
-        int topY = 4;
+        int marginX = Math.max(2, sc(3, hudSize));
+        int topY = Math.max(2, sc(4, hudSize));
         if (showFps) {
             String fStr = "FPS: " + fps;
+            int fpsH = Math.max(fontH + 2, sc(14, hudSize));
+            int fpsW = Math.min(sw - marginX * 2, Math.max(sc(54, hudSize), fStr.length() * charW + sc(6, hudSize)));
             g.setColor(0xFF000000);
-            g.fillRect(3, topY, 54, 14);
+            g.fillRect(marginX, topY, fpsW, fpsH);
             g.setColor(0xFF00FF00);
-            g.drawString(fStr, 6, topY + 1, Graphics.TOP | Graphics.LEFT);
-            topY += 16;
+            g.drawString(fStr, marginX + Math.max(2, sc(3, hudSize)), topY + Math.max(1, (fpsH - fontH) / 2), Graphics.TOP | Graphics.LEFT);
+            topY += fpsH + Math.max(1, sc(2, hudSize));
         }
 
-        ScreenMessage.draw(g, sw, sh, topY);
+        ScreenMessage.draw(g, sw, sh, topY, hudSize);
 
         int hotIdx = 25 + selectedSlot;
         int curItem = invItem[hotIdx];
@@ -113,43 +145,77 @@ public class MenuUI {
         String info = (curItem > 0 && curCnt > 0) ? (getItemName(curItem) + " x" + curCnt) : "Пусто";
         if (crouching) info += " [Присед]";
 
-        int barTopY = sh - 26;
+        int gap = Math.max(1, sc(2, hudSize));
+        int slotSize = Math.max(10, sc(22, hudSize));
+        int maxSlotForWidth = (sw - 4 - 4 * gap) / 5;
+        if (slotSize > maxSlotForWidth) {
+            gap = 1;
+            slotSize = Math.max(10, (sw - 2 - 4 * gap) / 5);
+        }
+        int totalW = 5 * slotSize + 4 * gap;
+        int startX = (sw - totalW) / 2;
+        int botMargin = Math.max(2, sc(4, hudSize));
+        int barTopY = sh - slotSize - botMargin;
+
         if (!isCreative) {
-            int totalW = 5 * 22 + 8;
-            int startX = (sw - totalW) / 2;
-            int statY = barTopY - 9;
-            g.setColor(0xFF000000);
-            g.fillRect(startX, statY, 54, 7);
-            g.setColor(0xFFE53935);
-            g.fillRect(startX + 1, statY + 1, (hp * 52) / 20, 5);
+            int statH = Math.max(4, sc(7, hudSize));
+            int statGap = Math.max(1, sc(2, hudSize));
+            int statPad = Math.max(1, sc(1, hudSize));
+            int barW = Math.min(Math.max(20, sc(54, hudSize)), (totalW - statGap) / 2);
+            int innerW = Math.max(1, barW - statPad * 2);
+            int innerH = Math.max(1, statH - statPad * 2);
+            int statY = barTopY - statH - statGap;
 
             g.setColor(0xFF000000);
-            g.fillRect(startX + totalW - 54, statY, 54, 7);
+            g.fillRect(startX, statY, barW, statH);
+            g.setColor(0xFFE53935);
+            g.fillRect(startX + statPad, statY + statPad, (hp * innerW) / 20, innerH);
+
+            int rightX = startX + totalW - barW;
+            g.setColor(0xFF000000);
+            g.fillRect(rightX, statY, barW, statH);
             g.setColor(0xFFFB8C00);
-            g.fillRect(startX + totalW - 53, statY + 1, (hunger * 52) / 20, 5);
-            barTopY -= 10;
+            g.fillRect(rightX + statPad, statY + statPad, (hunger * innerW) / 20, innerH);
+            barTopY = statY - Math.max(1, sc(1, hudSize));
         }
 
-        int infoW = Math.min(sw - 8, Math.max(80, info.length() * 6 + 10));
+        int infoX = Math.max(2, sc(4, hudSize));
+        int infoH = Math.max(fontH + 3, sc(16, hudSize));
+        int infoW = Math.min(sw - infoX * 2, Math.max(sc(80, hudSize), info.length() * charW + sc(10, hudSize)));
+        int infoY = barTopY - infoH - Math.max(1, sc(2, hudSize));
         g.setColor(0xFF000000);
-        g.fillRect(4, barTopY - 18, infoW, 16);
+        g.fillRect(infoX, infoY, infoW, infoH);
         g.setColor(0xFFFFFFFF);
-        g.drawString(info, 7, barTopY - 16, Graphics.TOP | Graphics.LEFT);
+        g.drawString(info, infoX + Math.max(2, sc(3, hudSize)), infoY + Math.max(1, (infoH - fontH) / 2), Graphics.TOP | Graphics.LEFT);
 
-        drawHotbar(g, sw, sh, invItem, invCount, selectedSlot, renderer);
+        drawHotbar(g, sw, sh, invItem, invCount, selectedSlot, renderer, hudSize);
+        if (useSmall || useLarge) {
+            g.setFont(Font.getDefaultFont());
+        }
     }
 
     public static void drawHotbar(Graphics g, int sw, int sh,
-                                  int[] invItem, int[] invCount, int selectedSlot, Renderer3D renderer) {
-        int slotSize = 22;
-        int totalW = 5 * slotSize + 4 * 2;
+                                  int[] invItem, int[] invCount, int selectedSlot, Renderer3D renderer, int hudSize) {
+        if (hudSize < 50) hudSize = 50;
+        if (hudSize > 300) hudSize = 300;
+        int gap = Math.max(1, sc(2, hudSize));
+        int slotSize = Math.max(10, sc(22, hudSize));
+        int maxSlotForWidth = (sw - 4 - 4 * gap) / 5;
+        if (slotSize > maxSlotForWidth) {
+            gap = 1;
+            slotSize = Math.max(10, (sw - 2 - 4 * gap) / 5);
+        }
+        int iconSize = Math.max(8, (slotSize * 16 + 11) / 22);
+        if (iconSize > slotSize - 2) iconSize = Math.max(1, slotSize - 2);
+
+        int totalW = 5 * slotSize + 4 * gap;
         int startX = (sw - totalW) / 2;
-        int startY = sh - slotSize - 4;
+        int startY = sh - slotSize - Math.max(2, sc(4, hudSize));
 
         for (int i = 0; i < 5; i++) {
-            int sx = startX + i * (slotSize + 2);
+            int sx = startX + i * (slotSize + gap);
             int idx = 25 + i;
-            drawCell(g, sx, startY, slotSize, invItem[idx], invCount[idx], renderer, i == selectedSlot, false, false);
+            drawScaledCell(g, sx, startY, slotSize, iconSize, invItem[idx], invCount[idx], renderer, i == selectedSlot);
         }
     }
 
@@ -169,6 +235,22 @@ public class MenuUI {
                          invItem[idx], invCount[idx], renderer, slot10 == activeMenuSlot, false, r == 0);
             }
         }
+    }
+
+    private static void drawScaledCell(Graphics g, int sx, int sy, int size, int iconSize,
+                                       int item, int count, Renderer3D renderer, boolean selected) {
+        g.setColor(0xFF252525);
+        g.fillRect(sx, sy, size, size);
+        if (item > 0 && count > 0) {
+            Image ic = renderer.getScaledIcon(item, iconSize);
+            if (ic != null) {
+                int off = (size - iconSize) / 2;
+                g.drawImage(ic, sx + off, sy + off, Graphics.TOP | Graphics.LEFT);
+            }
+        }
+        g.setColor(selected ? 0xFFFFFFFF : 0xFF777777);
+        g.drawRect(sx, sy, size - 1, size - 1);
+        if (selected && size >= 12) g.drawRect(sx + 1, sy + 1, size - 3, size - 3);
     }
 
     public static void drawCell(Graphics g, int sx, int sy, int size,
@@ -202,23 +284,49 @@ public class MenuUI {
      }
  
     public static void drawSettings(Graphics g, int sw, int sh, boolean soundOn, boolean showFps,
-                                    int resScale, int texDist, int lodDist, boolean camTapMode,
+                                    int resScale, int hudSize, int texDist, int lodDist, boolean camTapMode,
                                     boolean cheats, boolean inGame, int idx) {
         clearBg(g, sw, sh, "НАСТРОЙКИ");
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-        drawBtn(g, sw, "Звук: " + (soundOn ? "ВКЛ" : "ВЫКЛ"), 24, idx == 0);
-        drawBtn(g, sw, "Показ FPS: " + (showFps ? "ВКЛ" : "ВЫКЛ"), 44, idx == 1);
-        String resLabel = (resScale == 1) ? "100%" : (resScale == 2 ? "50%" : "25%");
-        drawBtn(g, sw, "Разрешение: " + resLabel, 64, idx == 2);
-        drawBtn(g, sw, "Текстуры: " + texDist + " [OK]", 84, idx == 3);
-        drawBtn(g, sw, "ЛОДы: " + lodDist + " [OK]", 104, idx == 4);
-        drawBtn(g, sw, "Камера: " + (camTapMode ? "Тыканье" : "Зажатие"), 124, idx == 5);
-        drawBtn(g, sw, "Читы: " + (cheats ? "ВКЛ" : "ВЫКЛ"), 144, idx == 6);
-        if (inGame && cheats) {
-            drawBtn(g, sw, "Меню читов", 164, idx == 7);
-            drawBtn(g, sw, "Назад", 184, idx == 8);
+        String resLabel;
+        if (resScale == 100) resLabel = "100%";
+        else if (resScale == 50) resLabel = "50%";
+        else if (resScale == 25) resLabel = "25%";
+        else if (resScale == 15) resLabel = "15%";
+        else resLabel = "10%";
+
+        boolean showCheatsBtn = (inGame && cheats);
+        int count = showCheatsBtn ? 10 : 9;
+        String[] labels = new String[count];
+        labels[0] = "Звук: " + (soundOn ? "ВКЛ" : "ВЫКЛ");
+        labels[1] = "Показ FPS: " + (showFps ? "ВКЛ" : "ВЫКЛ");
+        labels[2] = "Разрешение: " + resLabel;
+        labels[3] = "Размер HUD: " + hudSize + "% [OK]";
+        labels[4] = "Текстуры: " + texDist + " [OK]";
+        labels[5] = "ЛОДы: " + lodDist + " [OK]";
+        labels[6] = "Камера: " + (camTapMode ? "Тыканье" : "Зажатие");
+        labels[7] = "Читы: " + (cheats ? "ВКЛ" : "ВЫКЛ");
+        if (showCheatsBtn) {
+            labels[8] = "Меню читов";
+            labels[9] = "Назад";
         } else {
-            drawBtn(g, sw, "Назад", 164, idx == 7);
+            labels[8] = "Назад";
+        }
+
+        int startY = (sh >= 210) ? 24 : 22;
+        int step = (sh >= 235) ? 20 : (sh >= 210 ? 18 : 17);
+        int btnH = (sh >= 235) ? 21 : (sh >= 210 ? 17 : 15);
+        int availH = sh - startY - 4;
+        int maxVis = Math.max(1, availH / step);
+        int scroll = 0;
+        if (count > maxVis) {
+            scroll = idx - maxVis + 1;
+            if (scroll < 0) scroll = 0;
+            if (scroll > count - maxVis) scroll = count - maxVis;
+        }
+        int end = Math.min(count, scroll + maxVis);
+        for (int i = scroll; i < end; i++) {
+            drawBtnH(g, sw, labels[i], startY + (i - scroll) * step, btnH, idx == i);
         }
         g.setFont(Font.getDefaultFont());
     }
@@ -548,10 +656,14 @@ public class MenuUI {
      }
 
     private static void drawBtn(Graphics g, int sw, String text, int y, boolean sel) {
+        drawBtnH(g, sw, text, y, 21, sel);
+    }
+
+    private static void drawBtnH(Graphics g, int sw, String text, int y, int h, boolean sel) {
         g.setColor(sel ? 0xFF388E3C : 0xFF333333);
-        g.fillRect(12, y, sw - 24, 21);
+        g.fillRect(12, y, sw - 24, h);
         g.setColor(0xFFFFFFFF);
-        g.drawRect(12, y, sw - 24, 21);
-        g.drawString(text, 18, y + 3, Graphics.TOP | Graphics.LEFT);
+        g.drawRect(12, y, sw - 24, h);
+        g.drawString(text, 18, y + Math.max(1, (h - 14) / 2), Graphics.TOP | Graphics.LEFT);
     }
 }

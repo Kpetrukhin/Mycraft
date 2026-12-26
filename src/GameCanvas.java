@@ -10,7 +10,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private static final int ST_WORKBENCH = 10, ST_FURNACE = 11, ST_CHEST = 12, ST_DEAD = 13;
 
     private static final int INP_RENDER = 1, INP_WNAME = 2, INP_PATTERN = 3;
-    private static final int INP_TIME = 4, INP_CHAT = 5, INP_LOD = 6, INP_WSIZE = 7, INP_ENTITYCOUNT = 8;
+    private static final int INP_TIME = 4, INP_CHAT = 5, INP_LOD = 6, INP_WSIZE = 7, INP_ENTITYCOUNT = 8, INP_HUD_SIZE = 9;
 
     private MainMidlet midlet;
     private Renderer3D renderer;
@@ -25,7 +25,8 @@ public class GameCanvas extends Canvas implements Runnable {
 
     public boolean soundOn = false;
     public boolean showFps = true;
-    public int resScale = 4;
+    public int resScale = 25;
+    public int hudSize = 100;
     public int renderDist = 5;
     public int lodDist = 8;
     public boolean camTapMode = false;
@@ -173,6 +174,13 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (val < 2) val = 2;
                 if (val > 256) val = 256;
                 maxEntities = val;
+            } catch (Exception e) {}
+        } else if (target == INP_HUD_SIZE) {
+            try {
+                int val = Integer.parseInt(tr);
+                if (val < 50) val = 50;
+                if (val > 300) val = 300;
+                hudSize = val;
             } catch (Exception e) {}
         } else if (target == INP_CHAT) {
             chat.draft = text;
@@ -1913,12 +1921,12 @@ public class GameCanvas extends Canvas implements Runnable {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
             renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether);
             if (state == ST_GAME) {
-                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger);
+                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger, hudSize);
             }
         } else if (state == ST_MENU) {
             MenuUI.drawMenu(g, sw, sh, menuIdx);
         } else if (state == ST_SETTINGS) {
-            MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
+            MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, hudSize, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
         } else if (state == ST_CHEATS) {
             MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, maxEntities, cheatsIdx);
         } else if (state == ST_WORLDS) {
@@ -2305,19 +2313,26 @@ public class GameCanvas extends Canvas implements Runnable {
                 else midlet.destroyApp(true);
             }
         } else if (state == ST_SETTINGS) {
-            int maxOpt = (settingsFromPause && cheatsEnabled) ? 9 : 8;
+            int maxOpt = (settingsFromPause && cheatsEnabled) ? 10 : 9;
             if (keyCode == KEY_POUND) { state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
             if (action == UP) settingsIdx = (settingsIdx + maxOpt - 1) % maxOpt;
             else if (action == DOWN) settingsIdx = (settingsIdx + 1) % maxOpt;
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (settingsIdx == 0) soundOn = !soundOn;
                 else if (settingsIdx == 1) showFps = !showFps;
-                else if (settingsIdx == 2) resScale = (resScale == 1) ? 2 : (resScale == 2 ? 4 : 1);
-                else if (settingsIdx == 3) midlet.openInput("Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
-                else if (settingsIdx == 4) midlet.openInput("ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
-                else if (settingsIdx == 5) camTapMode = !camTapMode;
-                else if (settingsIdx == 6) cheatsEnabled = !cheatsEnabled;
-                else if (settingsIdx == 7 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
+                else if (settingsIdx == 2) {
+                    if (resScale == 100) resScale = 50;
+                    else if (resScale == 50) resScale = 25;
+                    else if (resScale == 25) resScale = 15;
+                    else if (resScale == 15) resScale = 10;
+                    else resScale = 100;
+                }
+                else if (settingsIdx == 3) midlet.openInput("Размер HUD (50-300)", String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
+                else if (settingsIdx == 4) midlet.openInput("Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
+                else if (settingsIdx == 5) midlet.openInput("ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
+                else if (settingsIdx == 6) camTapMode = !camTapMode;
+                else if (settingsIdx == 7) cheatsEnabled = !cheatsEnabled;
+                else if (settingsIdx == 8 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
                 else state = settingsFromPause ? ST_PAUSE : ST_MENU;
             }
         } else if (state == ST_CHEATS) {

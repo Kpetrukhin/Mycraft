@@ -300,17 +300,21 @@
     this.face = face;
     this.style = style;
     this.size = size;
-    this.pxSize = (size === JFont.SIZE_SMALL) ? 9 : 11;
+    this.pxSize = (size === JFont.SIZE_SMALL) ? 9 : ((size === JFont.SIZE_LARGE) ? 14 : 11);
     this.css = (this.pxSize) + 'px "Courier New", monospace';
   }
   JFont.FACE_SYSTEM = 0;
   JFont.STYLE_PLAIN = 0;
   JFont.SIZE_SMALL = 8;
   JFont.SIZE_MEDIUM = 0;
+  JFont.SIZE_LARGE = 16;
   JFont._default = new JFont(0, 0, 0);
   JFont._small = new JFont(0, 0, 8);
+  JFont._large = new JFont(0, 0, 16);
   JFont.getFont = function (face, style, size) {
-    return (size === JFont.SIZE_SMALL) ? JFont._small : JFont._default;
+    if (size === JFont.SIZE_SMALL) return JFont._small;
+    if (size === JFont.SIZE_LARGE) return JFont._large;
+    return JFont._default;
   };
   JFont.getDefaultFont = function () {
     return JFont._default;

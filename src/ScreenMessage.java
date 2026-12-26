@@ -144,36 +144,44 @@ public class ScreenMessage {
         count = write;
     }
 
-    public static void draw(Graphics g, int sw, int sh, int startY) {
+    public static void draw(Graphics g, int sw, int sh, int startY, int hudSize) {
         long now = System.currentTimeMillis();
         pruneExpired(now);
         if (count == 0) return;
 
-        boolean useSmall = (sw <= 176);
-        int lineH = useSmall ? 12 : 14;
-        int charW = useSmall ? 5 : 6;
+        boolean useSmall = (sw <= 176 || hudSize < 85);
+        boolean useLarge = (!useSmall && hudSize >= 145);
+        int baseLineH = useSmall ? 12 : (useLarge ? 16 : 14);
+        int lineH = Math.max(10, (baseLineH * hudSize + 50) / 100);
+        int fontH = useSmall ? 9 : (useLarge ? 13 : 11);
+        int charW = useSmall ? 5 : (useLarge ? 7 : 6);
+        int padX = Math.max(2, (3 * hudSize + 50) / 100);
+        int gapY = Math.max(1, (2 * hudSize + 50) / 100);
+
         if (useSmall) {
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+        } else if (useLarge) {
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_LARGE));
         }
 
         int y = startY;
-        int maxW = sw - 6;
+        int maxW = sw - padX * 2;
         for (int i = 0; i < count; i++) {
             String msg = messages[i];
-            int boxW = msg.length() * charW + 8;
+            int boxW = msg.length() * charW + padX * 2 + 2;
             if (boxW > maxW) boxW = maxW;
             if (boxW < 24) boxW = 24;
 
             g.setColor(0xFF000000);
-            g.fillRect(3, y, boxW, lineH);
+            g.fillRect(padX, y, boxW, lineH);
             g.setColor(0xFF333333);
-            g.drawRect(3, y, boxW - 1, lineH - 1);
+            g.drawRect(padX, y, boxW - 1, lineH - 1);
             g.setColor(0xFFFFFFFF);
-            g.drawString(msg, 6, y + 1, Graphics.TOP | Graphics.LEFT);
-            y += lineH + 2;
+            g.drawString(msg, padX + padX, y + Math.max(1, (lineH - fontH) / 2), Graphics.TOP | Graphics.LEFT);
+            y += lineH + gapY;
         }
 
-        if (useSmall) {
+        if (useSmall || useLarge) {
             g.setFont(Font.getDefaultFont());
         }
     }
