@@ -3,6 +3,10 @@ public class WaterSystem {
     private int[] queue = new int[512];
     private boolean[] inQueue;
     private int head = 0, tail = 0;
+    private static final int[] DXS = {1, -1, 0, 0};
+    private static final int[] DZS = {0, 0, 1, -1};
+    private int[] slopeBuf = new int[4];
+    public boolean solidChanged = false;
 
     public void init(int totalBlocks) {
         liqLvl = new byte[totalBlocks];
@@ -37,7 +41,8 @@ public class WaterSystem {
         if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
         int idx = (y * WorldGen.D + z) * WorldGen.W + x;
         if (inQueue[idx]) return;
-        int nextTail = (tail + 1) % queue.length;
+        int nextTail = tail + 1;
+        if (nextTail >= queue.length) nextTail = 0;
         if (nextTail == head) return; // Очередь заполнена
         inQueue[idx] = true;
         queue[tail] = idx;
@@ -64,17 +69,15 @@ public class WaterSystem {
 
     // Ищет расстояние (1..4 шага) до ближайшего обрыва вниз (y - 1) в заданном направлении
     private int getSlopeDistance(byte[] blocks, int x, int y, int z, byte b, int dir, int dist) {
-        int[] dxs = {1, -1, 0, 0};
-        int[] dzs = {0, 0, 1, -1};
         int min = 99;
         for (int d = 0; d < 4; d++) {
             // Не разворачиваемся назад в ту сторону, откуда пришли
             if ((dir == 0 && d == 1) || (dir == 1 && d == 0) || (dir == 2 && d == 3) || (dir == 3 && d == 2)) continue;
-            int nx = x + dxs[d], nz = z + dzs[d];
+            int nx = x + DXS[d], nz = z + DZS[d];
             byte nb = getBlk(blocks, nx, y, nz);
             if (!canReplace(nb) && nb != b) continue;
             if (isDownwardFlow(blocks, nx, y, nz, b)) return dist;
-            if (dist < 4) {
+            if (dist < 4 && min > dist + 1) {
                 int sub = getSlopeDistance(blocks, nx, y, nz, b, d, dist + 1);
                 if (sub < min) min = sub;
             }
@@ -82,23 +85,24 @@ public class WaterSystem {
         return min;
     }
 
-
     public void tick(byte[] blocks, boolean moveLava) {
         if (liqLvl == null || head == tail) return;
-        int count = (tail - head + queue.length) % queue.length;
-        int[] dxs = {1, -1, 0, 0};
-        int[] dzs = {0, 0, 1, -1};
+        int qLen = queue.length;
+        int count = (tail - head + qLen) % qLen;
+        int W = WorldGen.W;
+        int D = WorldGen.D;
+        int strideY = W * D;
 
         for (int step = 0; step < count; step++) {
             int idx = queue[head];
-            head = (head + 1) % queue.length;
+            head++;
+            if (head >= qLen) head = 0;
             inQueue[idx] = false;
 
-            int strideY = WorldGen.W * WorldGen.D;
             int y = idx / strideY;
-            int rem = idx % strideY;
-            int z = rem / WorldGen.W;
-            int x = rem % WorldGen.W;
+            int rem = idx - y * strideY;
+            int z = rem / W;
+            int x = rem - z * W;
 
             byte b = getBlk(blocks, x, y, z);
             if (b != 18 && b != 32) continue;
@@ -113,18 +117,20 @@ public class WaterSystem {
             // 1. Проверка реакций при касании воды и лавы
             boolean reacted = false;
             for (int d = 0; d < 4; d++) {
-                int nx = x + dxs[d], nz = z + dzs[d];
+                int nx = x + DXS[d], nz = z + DZS[d];
                 byte nb = getBlk(blocks, nx, y, nz);
                 int nlvl = getLevel(nx, y, nz);
                 if (b == 18 && nb == 32) {
                     setBlk(blocks, nx, y, nz, (byte) (nlvl == 0 ? 30 : (lvl == 0 ? 3 : 12)));
                     setLevel(nx, y, nz, 0);
                     notifyAround(blocks, nx, y, nz);
+                    solidChanged = true;
                     reacted = true;
                 } else if (b == 32 && nb == 18) {
                     setBlk(blocks, x, y, z, (byte) (lvl == 0 ? 30 : (nlvl == 0 ? 3 : 12)));
                     setLevel(x, y, z, 0);
                     notifyAround(blocks, x, y, z);
+                    solidChanged = true;
                     reacted = true;
                     break;
                 }
@@ -136,13 +142,14 @@ public class WaterSystem {
                 setBlk(blocks, x, y - 1, z, (byte) (belowLvl == 0 ? 30 : 12));
                 setLevel(x, y - 1, z, 0);
                 notifyAround(blocks, x, y - 1, z);
+                solidChanged = true;
             }
 
             // 2. Бесконечный источник воды (2+ стоячих соседа на одном уровне Y + опора снизу)
             if (b == 18 && lvl > 0 && !canReplace(getBlk(blocks, x, y - 1, z))) {
                 int srcNeighbors = 0;
                 for (int d = 0; d < 4; d++) {
-                    if (getBlk(blocks, x + dxs[d], y, z + dzs[d]) == 18 && getLevel(x + dxs[d], y, z + dzs[d]) == 0) {
+                    if (getBlk(blocks, x + DXS[d], y, z + DZS[d]) == 18 && getLevel(x + DXS[d], y, z + DZS[d]) == 0) {
                         srcNeighbors++;
                     }
                 }
@@ -158,8 +165,8 @@ public class WaterSystem {
                 boolean fedAbove = (getBlk(blocks, x, y + 1, z) == b);
                 int minNeighbor = 99;
                 for (int d = 0; d < 4; d++) {
-                    if (getBlk(blocks, x + dxs[d], y, z + dzs[d]) == b) {
-                        int nl = getLevel(x + dxs[d], y, z + dzs[d]);
+                    if (getBlk(blocks, x + DXS[d], y, z + DZS[d]) == b) {
+                        int nl = getLevel(x + DXS[d], y, z + DZS[d]);
                         if (nl < minNeighbor) minNeighbor = nl;
                     }
                 }
@@ -183,24 +190,23 @@ public class WaterSystem {
                 setLevel(x, y - 1, z, 1);
                 notifyAround(blocks, x, y - 1, z);
             } else if ((below != b || getLevel(x, y - 1, z) == 0) && lvl < maxSpread) {
-                int[] slope = new int[4];
                 int minSlope = 99;
                 for (int d = 0; d < 4; d++) {
-                    int nx = x + dxs[d], nz = z + dzs[d];
+                    int nx = x + DXS[d], nz = z + DZS[d];
                     byte nb = getBlk(blocks, nx, y, nz);
                     if (!canReplace(nb) && nb != b) {
-                        slope[d] = 99;
+                        slopeBuf[d] = 99;
                     } else if (isDownwardFlow(blocks, nx, y, nz, b)) {
-                        slope[d] = 0;
+                        slopeBuf[d] = 0;
                     } else {
-                        slope[d] = getSlopeDistance(blocks, nx, y, nz, b, d, 1);
+                        slopeBuf[d] = getSlopeDistance(blocks, nx, y, nz, b, d, 1);
                     }
-                    if (slope[d] < minSlope) minSlope = slope[d];
+                    if (slopeBuf[d] < minSlope) minSlope = slopeBuf[d];
                 }
 
                 for (int d = 0; d < 4; d++) {
-                    if (minSlope < 99 && slope[d] > minSlope) continue; // Течём только к ближайшему спуску!
-                    int nx = x + dxs[d], nz = z + dzs[d];
+                    if (minSlope < 99 && slopeBuf[d] > minSlope) continue; // Течём только к ближайшему спуску!
+                    int nx = x + DXS[d], nz = z + DZS[d];
                     if (canReplace(getBlk(blocks, nx, y, nz))) {
                         setBlk(blocks, nx, y, nz, b);
                         setLevel(nx, y, nz, lvl + 1);

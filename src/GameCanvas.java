@@ -47,6 +47,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private String customPattern = "bedrock:1,stone:10,dirt:3,grass:1";
 
     private byte[] blocks;
+    private int[] roofHeight;
     private Vector drops = new Vector();
     private Vector mobs = new Vector();
     private Vector arrows = new Vector();
@@ -542,6 +543,11 @@ public class GameCanvas extends Canvas implements Runnable {
         liquidTickCounter++;
         if (liquidTickCounter % 4 == 0) {
             waterSys.tick(blocks, (liquidTickCounter % 8 == 0));
+            if (waterSys.solidChanged) {
+                waterSys.solidChanged = false;
+                rebuildRoofHeight();
+                renderer.markVisDirty();
+            }
         }  
         worldTime = (worldTime + 1) % 24000;
         if (worldTime % 25 == 0) {
@@ -600,9 +606,10 @@ public class GameCanvas extends Canvas implements Runnable {
                 setBlock(rx, ry, rz, (byte) (b + 1));
             } else if (b == 25) {
                 // Если рядом есть вода в пределах 3 блоков — пашня становится влажной (26)
-                for (int dz = -3; dz <= 3; dz++)
-                    for (int dx = -3; dx <= 3; dx++)
-                        if (getBlock(rx + dx, ry, rz + dz) == 18) { setBlock(rx, ry, rz, (byte) 26); break; }
+                boolean foundW = false;
+                for (int dz = -3; dz <= 3 && !foundW; dz++)
+                    for (int dx = -3; dx <= 3 && !foundW; dx++)
+                        if (getBlock(rx + dx, ry, rz + dz) == 18) { setBlock(rx, ry, rz, (byte) 26); foundW = true; }
             }
         }
 
@@ -817,17 +824,44 @@ public class GameCanvas extends Canvas implements Runnable {
         return false;
     }
 
+    private void rebuildRoofHeight() {
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        int cols = W * D;
+        if (roofHeight == null || roofHeight.length != cols) roofHeight = new int[cols];
+        if (blocks == null) {
+            for (int i = 0; i < cols; i++) roofHeight[i] = -1;
+            return;
+        }
+        int strideY = cols;
+        for (int z = 0; z < D; z++) {
+            int rowOff = z * W;
+            for (int x = 0; x < W; x++) {
+                int col = rowOff + x;
+                int top = -1;
+                for (int y = H - 1; y >= 0; y--) {
+                    if (!Renderer3D.isTransparentOrSpecial(blocks[y * strideY + col])) {
+                        top = y;
+                        break;
+                    }
+                }
+                roofHeight[col] = top;
+            }
+        }
+    }
+
     private boolean hasRoofAbove(int bx, int by, int bz) {
         if (bx < 0 || bx >= WorldGen.W || bz < 0 || bz >= WorldGen.D) return false;
-        for (int y = Math.max(0, by + 1); y < WorldGen.H; y++) {
-            byte b = getBlock(bx, y, bz);
-            if (!Renderer3D.isTransparentOrSpecial(b)) return true;
-        }
-        return false;
+        if (roofHeight == null) rebuildRoofHeight();
+        return roofHeight[bz * WorldGen.W + bx] > by;
     }
 
     private void updateMobs() {
         int activeDistSq = renderDist * renderDist;
+        boolean isDay = (worldTime < 12500 || worldTime > 23500);
+        boolean burnTick = (worldTime % 25 == 0);
+        int W = WorldGen.W, D = WorldGen.D;
+        if (isDay && roofHeight == null) rebuildRoofHeight();
+
         for (int i = 0; i < mobs.size(); i++) {
             Mob m = (Mob) mobs.elementAt(i);
             if (m.hurtTicks > 0) m.hurtTicks--;
@@ -835,30 +869,34 @@ public class GameCanvas extends Canvas implements Runnable {
             if (m.attackCooldown > 0) m.attackCooldown--;
 
             if (m.isHostile()) {
-                boolean isDay = (worldTime < 12500 || worldTime > 23500);
-                int mxBlk = (int) Math.floor(m.x);
-                int myBlk = (int) Math.floor(m.y + 0.5f);
-                int mzBlk = (int) Math.floor(m.z);
-                boolean inShade = hasRoofAbove(mxBlk, myBlk, mzBlk);
-
-                if (isDay && !inShade) {
-                    if (worldTime % 25 == 0) {
-                        m.hp -= 2;
-                        m.hurtTicks = 4;
-                        if (m.hp <= 0) { mobs.removeElementAt(i); i--; continue; }
-                    }
-                    if (m.waitTicks <= 0) {
-                        boolean foundShade = false;
-                        for (int sz = -5; sz <= 5 && !foundShade; sz++) {
-                            for (int sx = -5; sx <= 5 && !foundShade; sx++) {
-                                if (hasRoofAbove(mxBlk + sx, myBlk, mzBlk + sz)) {
-                                    m.targetX = mxBlk + sx + 0.5f;
-                                    m.targetZ = mzBlk + sz + 0.5f;
-                                    foundShade = true;
+                if (isDay) {
+                    int mxBlk = (int) Math.floor(m.x);
+                    int myBlk = (int) Math.floor(m.y + 0.5f);
+                    int mzBlk = (int) Math.floor(m.z);
+                    if (!hasRoofAbove(mxBlk, myBlk, mzBlk)) {
+                        if (burnTick) {
+                            m.hp -= 2;
+                            m.hurtTicks = 4;
+                            if (m.hp <= 0) { mobs.removeElementAt(i); i--; continue; }
+                        }
+                        if (m.waitTicks <= 0) {
+                            boolean foundShade = false;
+                            int zMin = mzBlk - 5; if (zMin < 0) zMin = 0;
+                            int zMax = mzBlk + 5; if (zMax >= D) zMax = D - 1;
+                            int xMin = mxBlk - 5; if (xMin < 0) xMin = 0;
+                            int xMax = mxBlk + 5; if (xMax >= W) xMax = W - 1;
+                            for (int bz = zMin; bz <= zMax && !foundShade; bz++) {
+                                int rowOff = bz * W;
+                                for (int bx = xMin; bx <= xMax && !foundShade; bx++) {
+                                    if (roofHeight[rowOff + bx] > myBlk) {
+                                        m.targetX = bx + 0.5f;
+                                        m.targetZ = bz + 0.5f;
+                                        foundShade = true;
+                                    }
                                 }
                             }
+                            m.waitTicks = 15;
                         }
-                        m.waitTicks = 15;
                     }
                 }
 
@@ -1140,10 +1178,30 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private void setBlock(int x, int y, int z, byte id) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
-        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        if (x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return;
+        int col = z * W + x;
+        int strideY = W * D;
+        int idx = y * strideY + col;
         byte oldId = blocks[idx];
         blocks[idx] = id;
+        if (oldId != id) {
+            renderer.markVisDirty();
+            if (roofHeight != null && roofHeight.length == strideY) {
+                if (!Renderer3D.isTransparentOrSpecial(id)) {
+                    if (y > roofHeight[col]) roofHeight[col] = y;
+                } else if (y == roofHeight[col]) {
+                    int top = -1;
+                    for (int yy = y - 1; yy >= 0; yy--) {
+                        if (!Renderer3D.isTransparentOrSpecial(blocks[yy * strideY + col])) {
+                            top = yy;
+                            break;
+                        }
+                    }
+                    roofHeight[col] = top;
+                }
+            }
+        }
         if (oldId == 64 && id != 64) {
             removeSpawner(x, y, z);
         } else if (oldId != 64 && id == 64) {
@@ -1680,6 +1738,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     currentWorldName = (String) worlds.elementAt(worldIdx - 1);
                     blocks = WorldGen.loadWorld(currentWorldName);
                     if (blocks == null) blocks = WorldGen.generate(16, 0, null);
+                    rebuildRoofHeight();
+                    renderer.markVisDirty();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     scanSpawners();
                     initInventoryForMode();
@@ -1710,6 +1770,8 @@ public class GameCanvas extends Canvas implements Runnable {
                 else if (createIdx == 5) {
                     currentWorldName = newWorldName;
                     blocks = WorldGen.generate(newWorldSize, templateType, customPattern);
+                    rebuildRoofHeight();
+                    renderer.markVisDirty();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
                     WorldGen.saveWorld(currentWorldName, blocks);

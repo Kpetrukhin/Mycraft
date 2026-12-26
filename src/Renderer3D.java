@@ -5,8 +5,15 @@ public class Renderer3D {
     public static final int MAX_BLOCK_ID = 65;
     public static final int ITEM_START = 101;
     public static final int ITEM_COUNT = 90;
-    private boolean[] nearGreedyVis;
-    private byte[] visMark;
+    private int[] nearGreedyStamp;
+    private int[] lodGreedyStamp;
+    private int greedyStampCur = 0;
+    private int[] visMark;
+    private int visStamp = 1;
+    private boolean visDirty = true;
+    private int lastFfSx = -9999, lastFfSy = -9999, lastFfSz = -9999;
+    private int lastFfX0 = -1, lastFfY0 = -1, lastFfZ0 = -1;
+    private int lastFfX1 = -1, lastFfY1 = -1, lastFfZ1 = -1;
     private int[] ffQueue;
     private float spinAngle = 0f;
     private Vector currentSpawners = null;
@@ -32,7 +39,6 @@ public class Renderer3D {
     private int[] fullBuf;
     private int[] screenBuf;
     private int[] invZBuf;
-    private boolean[] greedyVis;
     private int sw, sh;
 
     private float[] cx = new float[8], cy = new float[8], cz = new float[8];
@@ -40,12 +46,34 @@ public class Renderer3D {
     private float[] nx = new float[8], ny = new float[8], nz = new float[8];
     private float[] nu = new float[8], nv = new float[8];
 
+    // Pre-allocated scratch buffers (zero GC allocations per frame/face)
+    private float[] qwx = new float[4], qwy = new float[4], qwz = new float[4];
+    private float[] qsX = new float[8], qsY = new float[8];
+    private int[] qIz = new int[8], qUz = new int[8], qVz = new int[8];
+    private float[] mWx = new float[8], mWy = new float[8], mWz = new float[8];
+    private float[] oRx = new float[8], oRy = new float[8], oRz = new float[8];
+    private int[] mobTmpTex = new int[64];
+
+    private static final int[][] MOB_FIDX = {
+        {4, 5, 6, 7}, {3, 2, 1, 0},
+        {4, 5, 1, 0}, {6, 7, 3, 2},
+        {7, 4, 0, 3}, {5, 6, 2, 1}
+    };
+    private static final int[] MOB_TEX_SLOT = {0, 0, 2, 3, 1, 1};
+    private static final float[] MOB_FSHADE = {1.0f, 0.6f, 0.9f, 0.8f, 0.78f, 0.78f};
+    private static final int[] OUTLINE_E0 = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3};
+    private static final int[] OUTLINE_E1 = {1, 2, 3, 0, 5, 6, 7, 4, 4, 5, 6, 7};
+
     public Renderer3D() {
         loadTextures();
     }
 
     public void forceLightUpdate() {
         lastLightBucket = -1;
+    }
+
+    public void markVisDirty() {
+        visDirty = true;
     }
 
     public Image getIcon(int id) {
@@ -460,57 +488,143 @@ public class Renderer3D {
         // Flood-Fill от головы камеры: помечает только блоки, реально достижимые по воздуху/прозрачным блокам.
     // Закрытые пещеры и толща камня под землёй полностью отсекаются до рендера!
 
-    private void computeVisibleFloodFill(byte[] blocks, int x0, int y0, int z0, int x1, int y1, int z1,
-                                         float px, float eyeY, float pz) {
+    private int computeVisibleFloodFill(byte[] blocks, int x0, int y0, int z0, int x1, int y1, int z1,
+                                        float px, float eyeY, float pz, int W, int H, int D, int strideY) {
         int spanX = x1 - x0 + 1;
         int spanY = y1 - y0 + 1;
         int spanZ = z1 - z0 + 1;
         int total = spanX * spanY * spanZ;
-        if (visMark == null || visMark.length < total) visMark = new byte[total];
-        if (ffQueue == null || ffQueue.length < total) ffQueue = new int[total];
-        for (int i = 0; i < total; i++) visMark[i] = 0;
 
         int sx = Math.max(x0, Math.min(x1, (int) Math.floor(px)));
         int sy = Math.max(y0, Math.min(y1, (int) Math.floor(eyeY)));
         int sz = Math.max(z0, Math.min(z1, (int) Math.floor(pz)));
 
-        int startIdx = ((sy - y0) * spanZ + (sz - z0)) * spanX + (sx - x0);
-        visMark[startIdx] = 2; // 2 = воздух/прозрачный блок (волна идёт дальше), 1 = видимый твёрдый блок
-        int head = 0, tail = 0;
-        ffQueue[tail++] = startIdx;
+        if (!visDirty && visMark != null && visMark.length >= total &&
+            sx == lastFfSx && sy == lastFfSy && sz == lastFfSz &&
+            x0 == lastFfX0 && y0 == lastFfY0 && z0 == lastFfZ0 &&
+            x1 == lastFfX1 && y1 == lastFfY1 && z1 == lastFfZ1) {
+            return visStamp - 2;
+        }
 
-        int strideZ = spanX;
-        int strideY = spanX * spanZ;
+        if (visMark == null || visMark.length < total) {
+            visMark = new int[total];
+            visStamp = 1;
+        } else if (visStamp > 1000000000) {
+            for (int i = 0; i < visMark.length; i++) visMark[i] = 0;
+            visStamp = 1;
+        }
+        if (ffQueue == null || ffQueue.length < total) ffQueue = new int[total];
+
+        int solidMark = visStamp;
+        int airMark = visStamp + 1;
+        visStamp += 2;
+
+        lastFfSx = sx; lastFfSy = sy; lastFfSz = sz;
+        lastFfX0 = x0; lastFfY0 = y0; lastFfZ0 = z0;
+        lastFfX1 = x1; lastFfY1 = y1; lastFfZ1 = z1;
+        visDirty = false;
+
+        int slx = sx - x0, sly = sy - y0, slz = sz - z0;
+        int startIdx = (sly * spanZ + slz) * spanX + slx;
+        visMark[startIdx] = airMark;
+        int head = 0, tail = 0;
+        ffQueue[tail++] = slx | (sly << 10) | (slz << 20);
+
+        int layerSize = spanX * spanZ;
+        int maxLX = spanX - 1, maxLY = spanY - 1, maxLZ = spanZ - 1;
 
         while (head < tail) {
-            int cur = ffQueue[head++];
-            int rem = cur % strideY;
-            int ly = cur / strideY;
-            int lz = rem / strideZ;
-            int lx = rem % strideZ;
+            int packed = ffQueue[head++];
+            int lx = packed & 1023;
+            int ly = (packed >> 10) & 1023;
+            int lz = (packed >> 20) & 1023;
+            int baseIdx = ly * layerSize + lz * spanX + lx;
+            int wBase = (y0 + ly) * strideY + (z0 + lz) * W + (x0 + lx);
 
-            // 6 соседей (без создания объектов!)
-            for (int dir = 0; dir < 6; dir++) {
-                int nx = lx, ny = ly, nz = lz;
-                if (dir == 0) nx++;
-                else if (dir == 1) nx--;
-                else if (dir == 2) ny++;
-                else if (dir == 3) ny--;
-                else if (dir == 4) nz++;
-                else nz--;
-
-                if (nx < 0 || nx >= spanX || ny < 0 || ny >= spanY || nz < 0 || nz >= spanZ) continue;
-                int nIdx = (ny * spanZ + nz) * spanX + nx;
-                if (visMark[nIdx] != 0) continue;
-
-                byte id = blocks[((y0 + ny) * WorldGen.D + (z0 + nz)) * WorldGen.W + (x0 + nx)];
-                if (isTransparentOrSpecial(id)) {
-                    visMark[nIdx] = 2;
-                    ffQueue[tail++] = nIdx;
-                } else {
-                    visMark[nIdx] = 1; // Упёрлись в твёрдый блок — он видим, но глубже не идём
+            if (lx < maxLX) {
+                int nIdx = baseIdx + 1;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase + 1])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = (lx + 1) | (ly << 10) | (lz << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
                 }
             }
+            if (lx > 0) {
+                int nIdx = baseIdx - 1;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase - 1])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = (lx - 1) | (ly << 10) | (lz << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
+                }
+            }
+            if (ly < maxLY) {
+                int nIdx = baseIdx + layerSize;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase + strideY])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = lx | ((ly + 1) << 10) | (lz << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
+                }
+            }
+            if (ly > 0) {
+                int nIdx = baseIdx - layerSize;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase - strideY])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = lx | ((ly - 1) << 10) | (lz << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
+                }
+            }
+            if (lz < maxLZ) {
+                int nIdx = baseIdx + spanX;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase + W])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = lx | (ly << 10) | ((lz + 1) << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
+                }
+            }
+            if (lz > 0) {
+                int nIdx = baseIdx - spanX;
+                if (visMark[nIdx] < solidMark) {
+                    if (isTransparentOrSpecial(blocks[wBase - W])) {
+                        visMark[nIdx] = airMark;
+                        ffQueue[tail++] = lx | (ly << 10) | ((lz - 1) << 20);
+                    } else {
+                        visMark[nIdx] = solidMark;
+                    }
+                }
+            }
+        }
+        return solidMark;
+    }
+
+    private void clearBuffersFast(int skyColor) {
+        int len = screenBuf.length;
+        int seed = (len < 32) ? len : 32;
+        for (int i = 0; i < seed; i++) {
+            screenBuf[i] = skyColor;
+            invZBuf[i] = 0;
+        }
+        int filled = seed;
+        while (filled < len) {
+            int copyLen = len - filled;
+            if (copyLen > filled) copyLen = filled;
+            System.arraycopy(screenBuf, 0, screenBuf, filled, copyLen);
+            System.arraycopy(invZBuf, 0, invZBuf, filled, copyLen);
+            filled += copyLen;
         }
     }
 
@@ -523,41 +637,52 @@ public class Renderer3D {
         sw = Math.max(16, fullW / resScale);
         sh = Math.max(16, fullH / resScale);
 
-        if (smallBuf == null || smallBuf.length != sw * sh) {
-            smallBuf = new int[sw * sh];
-            invZBuf = new int[sw * sh];
+        int bufLen = sw * sh;
+        if (smallBuf == null || smallBuf.length != bufLen) {
+            smallBuf = new int[bufLen];
+            invZBuf = new int[bufLen];
         }
         screenBuf = smallBuf;
 
         updateLazyLightIfNeeded(worldTime);
-        float liveDayLight = calcDayLight(worldTime);
+        float liveDayLight = cachedDayLight;
         spinAngle = worldTime * 0.18f;
-             
 
-        for (int i = 0; i < screenBuf.length; i++) {
-            screenBuf[i] = cachedSkyColor;
-            invZBuf[i] = 0;
-        }
+        clearBuffersFast(cachedSkyColor);
 
         float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
         float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
         float fov = sw * 0.85f;
 
+        int W = WorldGen.W;
+        int H = WorldGen.H;
+        int D = WorldGen.D;
+        int strideY = W * D;
+
         int maxR = Math.max(texDist, lodDist);
         int texDistSq = texDist * texDist;
 
-        int x0 = Math.max(0, (int) px - maxR), x1 = Math.min(WorldGen.W - 1, (int) px + maxR);
-        int y0 = Math.max(0, (int) eyeY - maxR), y1 = Math.min(WorldGen.H - 1, (int) eyeY + maxR);
-        int z0 = Math.max(0, (int) pz - maxR), z1 = Math.min(WorldGen.D - 1, (int) pz + maxR);
+        int x0 = Math.max(0, (int) px - maxR), x1 = Math.min(W - 1, (int) px + maxR);
+        int y0 = Math.max(0, (int) eyeY - maxR), y1 = Math.min(H - 1, (int) eyeY + maxR);
+        int z0 = Math.max(0, (int) pz - maxR), z1 = Math.min(D - 1, (int) pz + maxR);
 
-        // 1. Flood-Fill от головы игрока: отсекает все закрытые пещеры и толщу земли
-        computeVisibleFloodFill(blocks, x0, y0, z0, x1, y1, z1, px, eyeY, pz);
+        // 1. Кэшированный Flood-Fill со штампом кадра и упакованной очередью
+        int solidMark = computeVisibleFloodFill(blocks, x0, y0, z0, x1, y1, z1, px, eyeY, pz, W, H, D, strideY);
 
         int spanW = x1 - x0 + 1;
         int spanD = z1 - z0 + 1;
         int layerSize = spanW * spanD;
-        if (greedyVis == null || greedyVis.length < layerSize) greedyVis = new boolean[layerSize];
-        if (nearGreedyVis == null || nearGreedyVis.length < layerSize) nearGreedyVis = new boolean[layerSize];
+        if (lodGreedyStamp == null || lodGreedyStamp.length < layerSize) {
+            lodGreedyStamp = new int[layerSize];
+            nearGreedyStamp = new int[layerSize];
+            greedyStampCur = 0;
+        } else if (greedyStampCur > 1000000000) {
+            for (int i = 0; i < lodGreedyStamp.length; i++) {
+                lodGreedyStamp[i] = 0;
+                nearGreedyStamp[i] = 0;
+            }
+            greedyStampCur = 0;
+        }
 
         float lookX = sinY, lookZ = cosY;
         float rightX = cosY, rightZ = -sinY;
@@ -567,21 +692,24 @@ public class Renderer3D {
 
         for (int y = y0; y <= y1; y++) {
             int yLayerOff = (y - y0) * layerSize;
-            if (eyeY > y + 1) {
-                for (int i = 0; i < layerSize; i++) {
-                    greedyVis[i] = false;
-                    nearGreedyVis[i] = false;
-                }
-            }
+            int yWorldOff = y * strideY;
+            boolean yInner = (y > 0 && y < H - 1);
+            int gStamp = ++greedyStampCur;
+            boolean checkTopFace = (eyeY > y + 1);
+            boolean checkBotFace = (eyeY < y);
+
             for (int z = z0; z <= z1; z++) {
                 float dz = (z + 0.5f) - pz;
                 float dzLook = dz * lookZ;
                 float dzRight = dz * rightZ;
+                float dzSq = dz * dz;
                 int zOff = (z - z0) * spanW;
+                int zWorldOff = yWorldOff + z * W;
+                boolean zInner = (z > 0 && z < D - 1);
+
                 for (int x = x0; x <= x1; x++) {
                     int gIdx = zOff + (x - x0);
-                    // Мгновенно пропускаем всё, куда не дошла волна воздуха от камеры
-                    if (visMark[yLayerOff + gIdx] == 0) continue;
+                    if (visMark[yLayerOff + gIdx] < solidMark) continue;
 
                     float dx = (x + 0.5f) - px;
                     float fwd = dx * lookX + dzLook;
@@ -589,10 +717,12 @@ public class Renderer3D {
                     float sideOff = dx * rightX + dzRight;
                     if (fwd > 2.5f && (sideOff > fwd * sideMult + 2.5f || sideOff < -fwd * sideMult - 2.5f)) continue;
 
-                    byte id = blocks[(y * WorldGen.D + z) * WorldGen.W + x];
+                    int wIdx = zWorldOff + x;
+                    byte id = blocks[wIdx];
                     if (id == 0) continue;
 
-                    boolean isLod = (dx * dx + dz * dz) > texDistSq;
+                    float distSq = dx * dx + dzSq;
+                    boolean isLod = distSq > texDistSq;
                     int tb = getTexBlock(id);
 
                     // Вода (18) и Лава (32): верх + боковые стенки на ступеньках и водопадах
@@ -600,14 +730,12 @@ public class Renderer3D {
                         float topH = getFluidTopH(blocks, liqLvl, x, y, z, id);
                         float liqLight = (id == 32) ? 1.0f : liveDayLight;
 
-                        // Верхняя грань (только если сверху нет такой же жидкости)
                         if (getRawBlk(blocks, x, y + 1, z) != id && eyeY > y + topH) {
                             if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, lodLitRGB[id][0], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                             else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], false, liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         }
 
-                        // Боковые грани (рисуются только на ступеньках течения и краях водопада)
-                        if (getBlk(blocks, x, y, z - 1) == 0 && pz < z) {
+                        if (pz < z && getBlk(blocks, x, y, z - 1) == 0) {
                             byte nb = getRawBlk(blocks, x, y, z - 1);
                             float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x, y, z - 1, id)) : y;
                             if (y + topH > botY + 0.01f) {
@@ -615,7 +743,7 @@ public class Renderer3D {
                                 else drawFaceTex(x + 1, y + topH, z, x, y + topH, z, x, botY, z, x + 1, botY, z, texRGB[id][1], false, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                             }
                         }
-                        if (getBlk(blocks, x, y, z + 1) == 0 && pz > z + 1) {
+                        if (pz > z + 1 && getBlk(blocks, x, y, z + 1) == 0) {
                             byte nb = getRawBlk(blocks, x, y, z + 1);
                             float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x, y, z + 1, id)) : y;
                             if (y + topH > botY + 0.01f) {
@@ -623,7 +751,7 @@ public class Renderer3D {
                                 else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, botY, z + 1, x, botY, z + 1, texRGB[id][1], false, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                             }
                         }
-                        if (getBlk(blocks, x - 1, y, z) == 0 && px < x) {
+                        if (px < x && getBlk(blocks, x - 1, y, z) == 0) {
                             byte nb = getRawBlk(blocks, x - 1, y, z);
                             float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x - 1, y, z, id)) : y;
                             if (y + topH > botY + 0.01f) {
@@ -631,7 +759,7 @@ public class Renderer3D {
                                 else drawFaceTex(x, y + topH, z, x, y + topH, z + 1, x, botY, z + 1, x, botY, z, texRGB[id][1], false, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                             }
                         }
-                        if (getBlk(blocks, x + 1, y, z) == 0 && px > x + 1) {
+                        if (px > x + 1 && getBlk(blocks, x + 1, y, z) == 0) {
                             byte nb = getRawBlk(blocks, x + 1, y, z);
                             float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x + 1, y, z, id)) : y;
                             if (y + topH > botY + 0.01f) {
@@ -642,75 +770,75 @@ public class Renderer3D {
                         continue;
                     }
 
-                    // Нестандартные/прозрачные блоки (40..52, 64, 65) в ЛОДах скрыты
                     if ((id >= 40 && id <= 52) || id == 64 || id == 65) {
                         if (!isLod) drawSpecialBlock(id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         continue;
                     }
 
-                    // Верхняя грань: Greedy Meshing работает И в ближней текстурной зоне, И в ЛОДах!
-                                        if (getBlk(blocks, x, y + 1, z) == 0 && eyeY > y + 1) {
+                    boolean isInner = yInner && zInner && (x > 0 && x < W - 1);
+
+                    // Верхняя грань: Greedy Meshing со штампами без обнуления массива
+                    if (checkTopFace && (isInner ? isTransparentOrSpecial(blocks[wIdx + strideY]) : (getBlk(blocks, x, y + 1, z) == 0))) {
                         if (!isLod) {
-                            float distSq = dx * dx + dz * dz;
-                            if (distSq > 6.25f && !nearGreedyVis[gIdx] && !isRotUV(id, 0) && id != 8 && id != 16 && id != 19 && !(id >= 20 && id <= 39)) {
-                                int runW = 1;
-                                while (runW < 4 && x + runW <= x1 && !nearGreedyVis[gIdx + runW] && canMergeNearTop(blocks, x + runW, y, z, id, px, pz, texDistSq)) runW++;
-                                int runD = 1;
-                                boolean canGrowZ = true;
-                                while (runD < 4 && z + runD <= z1 && canGrowZ) {
-                                    int rowOff = (z + runD - z0) * spanW + (x - x0);
-                                    for (int kx = 0; kx < runW; kx++) {
-                                        if (nearGreedyVis[rowOff + kx] || !canMergeNearTop(blocks, x + kx, y, z + runD, id, px, pz, texDistSq)) { canGrowZ = false; break; }
+                            if (nearGreedyStamp[gIdx] != gStamp) {
+                                if (distSq > 6.25f && !isRotUV(id, 0) && id != 8 && id != 16 && id != 19 && !(id >= 20 && id <= 39)) {
+                                    int runW = 1;
+                                    while (runW < 4 && x + runW <= x1 && nearGreedyStamp[gIdx + runW] != gStamp && canMergeNearTop(blocks, x + runW, y, z, id, px, pz, texDistSq)) runW++;
+                                    int runD = 1;
+                                    boolean canGrowZ = true;
+                                    while (runD < 4 && z + runD <= z1 && canGrowZ) {
+                                        int rowOff = (z + runD - z0) * spanW + (x - x0);
+                                        for (int kx = 0; kx < runW; kx++) {
+                                            if (nearGreedyStamp[rowOff + kx] == gStamp || !canMergeNearTop(blocks, x + kx, y, z + runD, id, px, pz, texDistSq)) { canGrowZ = false; break; }
+                                        }
+                                        if (canGrowZ) runD++;
                                     }
-                                    if (canGrowZ) runD++;
-                                }
-                                for (int kz = 0; kz < runD; kz++) {
-                                    int rowOff = (z + kz - z0) * spanW + (x - x0);
-                                    for (int kx = 0; kx < runW; kx++) nearGreedyVis[rowOff + kx] = true;
-                                }
-                                drawFaceTexTiled(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), 1.0f * liveDayLight, (float) runW, (float) runD, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            } else if (!nearGreedyVis[gIdx]) {
-                                drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), isRotUV(id, 0), 1.0f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            }
-                        } else {
-                            if (!greedyVis[gIdx]) {
-                                int runW = 1;
-                                while (x + runW <= x1 && !greedyVis[gIdx + runW] && canMergeLodTop(blocks, x + runW, y, z, tb, px, pz, texDistSq)) runW++;
-                                int runD = 1;
-                                boolean canGrowZ = true;
-                                while (z + runD <= z1 && canGrowZ) {
-                                    int rowOff = (z + runD - z0) * spanW + (x - x0);
-                                    for (int kx = 0; kx < runW; kx++) {
-                                        if (greedyVis[rowOff + kx] || !canMergeLodTop(blocks, x + kx, y, z + runD, tb, px, pz, texDistSq)) { canGrowZ = false; break; }
+                                    for (int kz = 0; kz < runD; kz++) {
+                                        int rowOff = (z + kz - z0) * spanW + (x - x0);
+                                        for (int kx = 0; kx < runW; kx++) nearGreedyStamp[rowOff + kx] = gStamp;
                                     }
-                                    if (canGrowZ) runD++;
+                                    drawFaceTexTiled(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), liveDayLight, (float) runW, (float) runD, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                                } else {
+                                    drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), isRotUV(id, 0), liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                                 }
-                                for (int kz = 0; kz < runD; kz++) {
-                                    int rowOff = (z + kz - z0) * spanW + (x - x0);
-                                    for (int kx = 0; kx < runW; kx++) greedyVis[rowOff + kx] = true;
-                                }
-                                drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                             }
+                        } else if (lodGreedyStamp[gIdx] != gStamp) {
+                            int runW = 1;
+                            while (x + runW <= x1 && lodGreedyStamp[gIdx + runW] != gStamp && canMergeLodTop(blocks, x + runW, y, z, tb, px, pz, texDistSq)) runW++;
+                            int runD = 1;
+                            boolean canGrowZ = true;
+                            while (z + runD <= z1 && canGrowZ) {
+                                int rowOff = (z + runD - z0) * spanW + (x - x0);
+                                for (int kx = 0; kx < runW; kx++) {
+                                    if (lodGreedyStamp[rowOff + kx] == gStamp || !canMergeLodTop(blocks, x + kx, y, z + runD, tb, px, pz, texDistSq)) { canGrowZ = false; break; }
+                                }
+                                if (canGrowZ) runD++;
+                            }
+                            for (int kz = 0; kz < runD; kz++) {
+                                int rowOff = (z + kz - z0) * spanW + (x - x0);
+                                for (int kx = 0; kx < runW; kx++) lodGreedyStamp[rowOff + kx] = gStamp;
+                            }
+                            drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         }
                     }
 
-                    if (getBlk(blocks, x, y - 1, z) == 0 && eyeY < y) {
+                    if (checkBotFace && (isInner ? isTransparentOrSpecial(blocks[wIdx - strideY]) : (getBlk(blocks, x, y - 1, z) == 0))) {
                         if (isLod) drawFaceLod(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][1], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         else drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 1), isRotUV(id, 1), 0.55f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
-                    if (getBlk(blocks, x, y, z - 1) == 0 && pz < z) {
+                    if (pz < z && (isInner ? isTransparentOrSpecial(blocks[wIdx - W]) : (getBlk(blocks, x, y, z - 1) == 0))) {
                         if (isLod) drawFaceLod(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, lodLitRGB[tb][2], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         else drawFaceTex(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, getFacePixels(id, 2), isRotUV(id, 2), 0.82f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
-                    if (getBlk(blocks, x, y, z + 1) == 0 && pz > z + 1) {
+                    if (pz > z + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + W]) : (getBlk(blocks, x, y, z + 1) == 0))) {
                         if (isLod) drawFaceLod(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][3], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         else drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 3), isRotUV(id, 3), 0.82f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
-                    if (getBlk(blocks, x - 1, y, z) == 0 && px < x) {
+                    if (px < x && (isInner ? isTransparentOrSpecial(blocks[wIdx - 1]) : (getBlk(blocks, x - 1, y, z) == 0))) {
                         if (isLod) drawFaceLod(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, lodLitRGB[tb][4], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         else drawFaceTex(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, getFacePixels(id, 4), isRotUV(id, 4), 0.72f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
-                    if (getBlk(blocks, x + 1, y, z) == 0 && px > x + 1) {
+                    if (px > x + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + 1]) : (getBlk(blocks, x + 1, y, z) == 0))) {
                         if (isLod) drawFaceLod(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, lodLitRGB[tb][5], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         else drawFaceTex(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, getFacePixels(id, 5), isRotUV(id, 5), 0.72f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
@@ -720,20 +848,25 @@ public class Renderer3D {
 
         if (hitX != -1) drawBlockOutline(hitX, hitY, hitZ, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
 
-        for (int i = 0; i < mobs.size(); i++) {
+        int maxRSq = maxR * maxR;
+        int mobCount = mobs.size();
+        for (int i = 0; i < mobCount; i++) {
             Mob m = (Mob) mobs.elementAt(i);
             float mdx = m.x - px, mdz = m.z - pz;
             if (mdx * lookX + mdz * lookZ < backLimit) continue;
-            if (mdx * mdx + mdz * mdz <= maxR * maxR) {
-                drawMob(m, (mdx * mdx + mdz * mdz) > texDistSq, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+            float mdSq = mdx * mdx + mdz * mdz;
+            if (mdSq <= maxRSq) {
+                drawMob(m, mdSq > texDistSq, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
             }
         }
 
-        for (int i = 0; i < drops.size(); i++) {
+        int dropCount = drops.size();
+        for (int i = 0; i < dropCount; i++) {
             drawDropSprite((DroppedItem) drops.elementAt(i), px, eyeY, pz, sinY, cosY, sinP, cosP, fov, liveDayLight);
         }
 
-        for (int i = 0; i < arrows.size(); i++) {
+        int arrowCount = arrows.size();
+        for (int i = 0; i < arrowCount; i++) {
             Arrow a = (Arrow) arrows.elementAt(i);
             float dx0 = a.x - px, dy0 = a.y - eyeY, dz0 = a.z - pz;
             float rx0 = dx0 * cosY - dz0 * sinY, rz0t = dx0 * sinY + dz0 * cosY;
@@ -746,11 +879,12 @@ public class Renderer3D {
         }
 
         if (headInWater) {
-            for (int i = 0; i < screenBuf.length; i++) {
+            for (int i = 0; i < bufLen; i++) {
                 int c = screenBuf[i];
                 int r = ((c >> 16) & 0xFF) >> 2;
                 int gr = ((c >> 8) & 0xFF) >> 1;
-                int b = Math.min(255, (((c & 0xFF) * 3) >> 2) + 64);
+                int b = (((c & 0xFF) * 3) >> 2) + 64;
+                if (b > 255) b = 255;
                 screenBuf[i] = 0xFF000000 | (r << 16) | (gr << 8) | b;
             }
         }
@@ -817,65 +951,125 @@ public class Renderer3D {
         float sM = (float) Math.sin(m.yaw);
         float cM = (float) Math.cos(m.yaw);
 
-        float[] lx = {-hw,  hw,  hw, -hw, -hw,  hw,  hw, -hw};
-        float[] ly = {  0,   0,   0,   0,   h,   h,   h,   h};
-        float[] lz = { hd,  hd, -hd, -hd,  hd,  hd, -hd, -hd};
-        float[] wx = new float[8], wy = new float[8], wz = new float[8];
+        float hc = hw * cM, hs = hw * sM;
+        float dc = hd * cM, ds = hd * sM;
+        float mx = m.x, my = m.y, mz = m.z;
 
-        for (int i = 0; i < 8; i++) {
-            wx[i] = m.x + lx[i] * cM + lz[i] * sM;
-            wy[i] = m.y + ly[i];
-            wz[i] = m.z - lx[i] * sM + lz[i] * cM;
-        }
+        mWx[0] = mx - hc + ds; mWy[0] = my;     mWz[0] = mz + hs + dc;
+        mWx[1] = mx + hc + ds; mWy[1] = my;     mWz[1] = mz - hs + dc;
+        mWx[2] = mx + hc - ds; mWy[2] = my;     mWz[2] = mz - hs - dc;
+        mWx[3] = mx - hc - ds; mWy[3] = my;     mWz[3] = mz + hs - dc;
+        mWx[4] = mWx[0];       mWy[4] = my + h; mWz[4] = mWz[0];
+        mWx[5] = mWx[1];       mWy[5] = my + h; mWz[5] = mWz[1];
+        mWx[6] = mWx[2];       mWy[6] = my + h; mWz[6] = mWz[2];
+        mWx[7] = mWx[3];       mWy[7] = my + h; mWz[7] = mWz[3];
 
-        int[][] fIdx = {
-            {4, 5, 6, 7}, {3, 2, 1, 0},
-            {4, 5, 1, 0}, {6, 7, 3, 2},
-            {7, 4, 0, 3}, {5, 6, 2, 1}
-        };
-        int[] texSlot = {0, 0, 2, 3, 1, 1};
-        float[] fShade = {1.0f, 0.6f, 0.9f, 0.8f, 0.78f, 0.78f};
-
+        boolean isHurt = m.hurtTicks > 0;
         for (int f = 0; f < 6; f++) {
-            int i0 = fIdx[f][0], i1 = fIdx[f][1], i2 = fIdx[f][2], i3 = fIdx[f][3];
-            float sh = fShade[f] * light;
+            int i0 = MOB_FIDX[f][0], i1 = MOB_FIDX[f][1], i2 = MOB_FIDX[f][2], i3 = MOB_FIDX[f][3];
+            float sh = MOB_FSHADE[f] * light;
             if (isLod) {
-                int c = mobTexRGB[m.type][texSlot[f]][27];
-                if (m.hurtTicks > 0) c = 0xFFFF3333;
+                int c = isHurt ? 0xFFFF3333 : mobTexRGB[m.type][MOB_TEX_SLOT[f]][27];
                 int shInt = (int) (sh * 256);
                 int r = (((c >> 16) & 0xFF) * shInt) >> 8;
                 int g = (((c >> 8) & 0xFF) * shInt) >> 8;
                 int b = ((c & 0xFF) * shInt) >> 8;
-                drawFaceLod(wx[i0], wy[i0], wz[i0], wx[i1], wy[i1], wz[i1],
-                            wx[i2], wy[i2], wz[i2], wx[i3], wy[i3], wz[i3],
+                drawFaceLod(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
+                            mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
                             0xFF000000 | (r << 16) | (g << 8) | b, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             } else {
-                int[] srcTex = mobTexRGB[m.type][texSlot[f]];
+                int[] srcTex = mobTexRGB[m.type][MOB_TEX_SLOT[f]];
                 int[] tex = srcTex;
-                if (f == 5 || m.hurtTicks > 0) {
-                    tex = new int[64];
+                if (f == 5 || isHurt) {
+                    tex = mobTmpTex;
                     for (int ty = 0; ty < 8; ty++) {
+                        int row = ty << 3;
                         for (int tx = 0; tx < 8; tx++) {
                             int sx = (f == 5) ? (7 - tx) : tx;
-                            int c = srcTex[(ty << 3) + sx];
-                            if (m.hurtTicks > 0) {
-                                int r = Math.min(255, ((c >> 16) & 0xFF) + 120);
+                            int c = srcTex[row + sx];
+                            if (isHurt) {
+                                int r = ((c >> 16) & 0xFF) + 120;
+                                if (r > 255) r = 255;
                                 int g = ((c >> 8) & 0xFF) >> 1;
                                 int b = (c & 0xFF) >> 1;
                                 c = 0xFF000000 | (r << 16) | (g << 8) | b;
                             }
-                            tex[(ty << 3) + tx] = c;
+                            tex[row + tx] = c;
                         }
                     }
                 }
-                drawFaceTex(wx[i0], wy[i0], wz[i0], wx[i1], wy[i1], wz[i1],
-                            wx[i2], wy[i2], wz[i2], wx[i3], wy[i3], wz[i3],
+                drawFaceTex(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
+                            mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
                             tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             }
         }
     }
 
     private void upscale(int[] src, int rw, int rh, int[] dst, int fw, int fh, int scale) {
+        if (scale == 2) {
+            int maxFillX = (rw << 1);
+            if (maxFillX > fw) maxFillX = fw;
+            for (int sy = 0; sy < rh; sy++) {
+                int fy0 = sy << 1;
+                if (fy0 >= fh) break;
+                int srcRow = sy * rw;
+                int dstRow = fy0 * fw;
+                int fx = 0;
+                for (int sx = 0; sx < rw && fx < fw; sx++) {
+                    int c = src[srcRow + sx];
+                    dst[dstRow + fx++] = c;
+                    if (fx < fw) dst[dstRow + fx++] = c;
+                }
+                if (maxFillX < fw) {
+                    int lastC = dst[dstRow + maxFillX - 1];
+                    while (fx < fw) dst[dstRow + fx++] = lastC;
+                }
+                if (fy0 + 1 < fh) {
+                    System.arraycopy(dst, dstRow, dst, dstRow + fw, fw);
+                }
+            }
+            int lastValidY = (rh << 1) - 1;
+            if (lastValidY < fh - 1) {
+                int srcOff = lastValidY * fw;
+                for (int fy = lastValidY + 1; fy < fh; fy++) {
+                    System.arraycopy(dst, srcOff, dst, fy * fw, fw);
+                }
+            }
+            return;
+        }
+        if (scale == 4) {
+            int maxFillX = (rw << 2);
+            if (maxFillX > fw) maxFillX = fw;
+            for (int sy = 0; sy < rh; sy++) {
+                int fy0 = sy << 2;
+                if (fy0 >= fh) break;
+                int srcRow = sy * rw;
+                int dstRow = fy0 * fw;
+                int fx = 0;
+                for (int sx = 0; sx < rw && fx < fw; sx++) {
+                    int c = src[srcRow + sx];
+                    dst[dstRow + fx++] = c;
+                    if (fx < fw) dst[dstRow + fx++] = c;
+                    if (fx < fw) dst[dstRow + fx++] = c;
+                    if (fx < fw) dst[dstRow + fx++] = c;
+                }
+                if (maxFillX < fw) {
+                    int lastC = dst[dstRow + maxFillX - 1];
+                    while (fx < fw) dst[dstRow + fx++] = lastC;
+                }
+                for (int r = 1; r < 4 && fy0 + r < fh; r++) {
+                    System.arraycopy(dst, dstRow, dst, dstRow + r * fw, fw);
+                }
+            }
+            int lastValidY = (rh << 2) - 1;
+            if (lastValidY < fh - 1) {
+                int srcOff = lastValidY * fw;
+                for (int fy = lastValidY + 1; fy < fh; fy++) {
+                    System.arraycopy(dst, srcOff, dst, fy * fw, fw);
+                }
+            }
+            return;
+        }
         for (int fy = 0; fy < fh; fy++) {
             int sy = fy / scale;
             if (sy >= rh) sy = rh - 1;
@@ -892,26 +1086,29 @@ public class Renderer3D {
     private void drawBlockOutline(int bx, int by, int bz, float ex, float ey, float ez,
                                   float sinY, float cosY, float sinP, float cosP, float fov) {
         float e = 0.004f;
-        float x0 = bx - e, y0 = by - e, z0 = bz - e;
-        float x1 = bx + 1 + e, y1 = by + 1 + e, z1 = bz + 1 + e;
-        float[] vx = {x0, x1, x1, x0, x0, x1, x1, x0};
-        float[] vy = {y0, y0, y1, y1, y0, y0, y1, y1};
-        float[] vz = {z0, z0, z0, z0, z1, z1, z1, z1};
-        float[] rx = new float[8], ry = new float[8], rz = new float[8];
+        float x0 = bx - e - ex, y0 = by - e - ey, z0 = bz - e - ez;
+        float x1 = bx + 1 + e - ex, y1 = by + 1 + e - ey, z1 = bz + 1 + e - ez;
+
+        mWx[0] = x0; mWy[0] = y0; mWz[0] = z0;
+        mWx[1] = x1; mWy[1] = y0; mWz[1] = z0;
+        mWx[2] = x1; mWy[2] = y1; mWz[2] = z0;
+        mWx[3] = x0; mWy[3] = y1; mWz[3] = z0;
+        mWx[4] = x0; mWy[4] = y0; mWz[4] = z1;
+        mWx[5] = x1; mWy[5] = y0; mWz[5] = z1;
+        mWx[6] = x1; mWy[6] = y1; mWz[6] = z1;
+        mWx[7] = x0; mWy[7] = y1; mWz[7] = z1;
 
         for (int i = 0; i < 8; i++) {
-            float dx = vx[i] - ex, dy = vy[i] - ey, dz = vz[i] - ez;
-            float tx = dx * cosY - dz * sinY;
+            float dx = mWx[i], dy = mWy[i], dz = mWz[i];
             float tz1 = dx * sinY + dz * cosY;
-            rx[i] = tx;
-            ry[i] = dy * cosP + tz1 * sinP;
-            rz[i] = -dy * sinP + tz1 * cosP;
+            oRx[i] = dx * cosY - dz * sinY;
+            oRy[i] = dy * cosP + tz1 * sinP;
+            oRz[i] = -dy * sinP + tz1 * cosP;
         }
 
-        int[] e0 = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3};
-        int[] e1 = {1, 2, 3, 0, 5, 6, 7, 4, 4, 5, 6, 7};
         for (int i = 0; i < 12; i++) {
-            drawLine3D(rx[e0[i]], ry[e0[i]], rz[e0[i]], rx[e1[i]], ry[e1[i]], rz[e1[i]], fov);
+            int a = OUTLINE_E0[i], b = OUTLINE_E1[i];
+            drawLine3D(oRx[a], oRy[a], oRz[a], oRx[b], oRy[b], oRz[b], fov);
         }
     }
 
@@ -931,19 +1128,32 @@ public class Renderer3D {
         int sx1 = (int) (sw * 0.5f + x1 * fov * iz1);
         int sy1 = (int) (sh * 0.5f - y1 * fov * iz1);
 
-        int steps = Math.max(Math.abs(sx1 - sx0), Math.abs(sy1 - sy0));
+        int dx = sx1 - sx0;
+        int dy = sy1 - sy0;
+        int adx = dx < 0 ? -dx : dx;
+        int ady = dy < 0 ? -dy : dy;
+        int steps = adx > ady ? adx : ady;
         if (steps == 0) return;
         if (steps > 400) steps = 400;
+
         int iz0Fp = (int) (iz0 * 16777216f);
         int iz1Fp = (int) (iz1 * 16777216f);
+        int xFp = sx0 << 12;
+        int yFp = sy0 << 12;
+        int dxFp = (dx << 12) / steps;
+        int dyFp = (dy << 12) / steps;
+        int dizFp = (iz1Fp - iz0Fp) / steps;
+        int izFp = iz0Fp;
         for (int s = 0; s <= steps; s++) {
-            int px = sx0 + ((sx1 - sx0) * s) / steps;
-            int py = sy0 + ((sy1 - sy0) * s) / steps;
+            int px = xFp >> 12;
+            int py = yFp >> 12;
             if (px >= 0 && px < sw && py >= 0 && py < sh) {
-                int izFp = iz0Fp + ((iz1Fp - iz0Fp) * s) / steps;
                 int idx = py * sw + px;
                 if (izFp + 134217 >= invZBuf[idx]) screenBuf[idx] = 0xFF000000;
             }
+            xFp += dxFp;
+            yFp += dyFp;
+            izFp += dizFp;
         }
     }
 
@@ -992,23 +1202,55 @@ public class Renderer3D {
             tex = texRGB[d.itemId][iconFace];
         }
         int shInt = (int) (light * 256);
+        int stepFp = (8 << 12) / size;
+        int vStartFp = (minY - y0) * stepFp;
+        int uStartFp = (minX - x0) * stepFp;
 
+        if (shInt >= 256 && !alphaDrop) {
+            int vFp = vStartFp;
+            for (int py = minY; py < maxY; py++) {
+                int row = py * sw;
+                int tvOff = ((vFp >> 12) & 7) << 3;
+                int uFp = uStartFp;
+                for (int px = minX; px < maxX; px++) {
+                    int idx = row + px;
+                    if (invZFp > invZBuf[idx]) {
+                        invZBuf[idx] = invZFp;
+                        screenBuf[idx] = 0xFF000000 | tex[tvOff | ((uFp >> 12) & 7)];
+                    }
+                    uFp += stepFp;
+                }
+                vFp += stepFp;
+            }
+            return;
+        }
+
+        int vFp = vStartFp;
         for (int py = minY; py < maxY; py++) {
             int row = py * sw;
-            int tv = ((py - y0) * 8 / size) & 7;
+            int tvOff = ((vFp >> 12) & 7) << 3;
+            int uFp = uStartFp;
             for (int px = minX; px < maxX; px++) {
                 int idx = row + px;
                 if (invZFp > invZBuf[idx]) {
-                    int tu = ((px - x0) * 8 / size) & 7;
-                    int c = tex[(tv << 3) + tu];
-                    if (alphaDrop && (c & 0x00FFFFFF) == 0) continue;
+                    int c = tex[tvOff | ((uFp >> 12) & 7)];
+                    if (alphaDrop && (c & 0x00FFFFFF) == 0) {
+                        uFp += stepFp;
+                        continue;
+                    }
                     invZBuf[idx] = invZFp;
-                    int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                    int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                    int b = ((c & 0xFF) * shInt) >> 8;
-                    screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                    if (shInt >= 256) {
+                        screenBuf[idx] = 0xFF000000 | c;
+                    } else {
+                        int r = (((c >> 16) & 0xFF) * shInt) >> 8;
+                        int g = (((c >> 8) & 0xFF) * shInt) >> 8;
+                        int b = ((c & 0xFF) * shInt) >> 8;
+                        screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                    }
                 }
+                uFp += stepFp;
             }
+            vFp += stepFp;
         }
     }
 
@@ -1032,24 +1274,26 @@ public class Renderer3D {
                              float x2, float y2, float z2, float x3, float y3, float z3,
                              int solidColor, float ex, float ey, float ez,
                              float sinY, float cosY, float sinP, float cosP, float fov) {
-        float[] wx = {x0, x1, x2, x3}, wy = {y0, y1, y2, y3}, wz = {z0, z1, z2, z3};
+        qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
+        qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
+        qwx[2] = x2; qwy[2] = y2; qwz[2] = z2;
+        qwx[3] = x3; qwy[3] = y3; qwz[3] = z3;
         for (int i = 0; i < 4; i++) {
-            float dx = wx[i] - ex, dy = wy[i] - ey, dz = wz[i] - ez;
+            float dx = qwx[i] - ex, dy = qwy[i] - ey, dz = qwz[i] - ez;
             float rx = dx * cosY - dz * sinY, rz1 = dx * sinY + dz * cosY;
             cx[i] = rx; cy[i] = dy * cosP + rz1 * sinP; cz[i] = -dy * sinP + rz1 * cosP;
         }
         int n = clipNear(4, 0.15f, false);
         if (n < 3) return;
-        float[] sx = new float[n], sy = new float[n];
-        int[] izFp = new int[n];
+        float halfW = sw * 0.5f, halfH = sh * 0.5f;
         for (int i = 0; i < n; i++) {
             float inv = 1.0f / nz[i];
-            izFp[i] = (int) (inv * 16777216f);
-            sx[i] = sw * 0.5f + nx[i] * fov * inv;
-            sy[i] = sh * 0.5f - ny[i] * fov * inv;
+            qIz[i] = (int) (inv * 16777216f);
+            qsX[i] = halfW + nx[i] * fov * inv;
+            qsY[i] = halfH - ny[i] * fov * inv;
         }
         for (int i = 1; i < n - 1; i++) {
-            drawTriSolid(sx[0], sy[0], izFp[0], sx[i], sy[i], izFp[i], sx[i + 1], sy[i + 1], izFp[i + 1], solidColor);
+            drawTriSolid(qsX[0], qsY[0], qIz[0], qsX[i], qsY[i], qIz[i], qsX[i + 1], qsY[i + 1], qIz[i + 1], solidColor);
         }
     }
 
@@ -1074,43 +1318,54 @@ public class Renderer3D {
         drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV, shade, 1, 8f, 8f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
-        private void drawFaceTexInternal(float x0, float y0, float z0, float x1, float y1, float z1,
+    private void drawFaceTexInternal(float x0, float y0, float z0, float x1, float y1, float z1,
                                      float x2, float y2, float z2, float x3, float y3, float z3,
                                      int[] tex, boolean rotUV, float shade, int alphaMode, float maxU, float maxV,
                                      float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        float[] wx = {x0, x1, x2, x3}, wy = {y0, y1, y2, y3}, wz = {z0, z1, z2, z3};
-        float[] u = rotUV ? new float[]{0f, 0f, maxU, maxU} : new float[]{0f, maxU, maxU, 0f};
-        float[] v = rotUV ? new float[]{maxV, 0f, 0f, maxV} : new float[]{0f, 0f, maxV, maxV};
+        qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
+        qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
+        qwx[2] = x2; qwy[2] = y2; qwz[2] = z2;
+        qwx[3] = x3; qwy[3] = y3; qwz[3] = z3;
+        if (rotUV) {
+            cu[0] = 0f;   cv[0] = maxV;
+            cu[1] = 0f;   cv[1] = 0f;
+            cu[2] = maxU; cv[2] = 0f;
+            cu[3] = maxU; cv[3] = maxV;
+        } else {
+            cu[0] = 0f;   cv[0] = 0f;
+            cu[1] = maxU; cv[1] = 0f;
+            cu[2] = maxU; cv[2] = maxV;
+            cu[3] = 0f;   cv[3] = maxV;
+        }
 
         for (int i = 0; i < 4; i++) {
-            float dx = wx[i] - ex, dy = wy[i] - ey, dz = wz[i] - ez;
+            float dx = qwx[i] - ex, dy = qwy[i] - ey, dz = qwz[i] - ez;
             float rx = dx * cosY - dz * sinY, rz1 = dx * sinY + dz * cosY;
             cx[i] = rx; cy[i] = dy * cosP + rz1 * sinP; cz[i] = -dy * sinP + rz1 * cosP;
-            cu[i] = u[i]; cv[i] = v[i];
         }
         int n = clipNear(4, 0.15f, true);
         if (n < 3) return;
-        float[] sx = new float[n], sy = new float[n];
-        int[] izFp = new int[n], uzFp = new int[n], vzFp = new int[n];
-                for (int i = 0; i < n; i++) {
+        float halfW = sw * 0.5f, halfH = sh * 0.5f;
+        for (int i = 0; i < n; i++) {
             float inv = 1.0f / nz[i];
-            izFp[i] = (int) (inv * 16777216f);
-            uzFp[i] = (int) (nu[i] * inv * 1048576f);
-            vzFp[i] = (int) (nv[i] * inv * 1048576f);
-            sx[i] = sw * 0.5f + nx[i] * fov * inv;
-            sy[i] = sh * 0.5f - ny[i] * fov * inv;
+            qIz[i] = (int) (inv * 16777216f);
+            qUz[i] = (int) (nu[i] * inv * 1048576f);
+            qVz[i] = (int) (nv[i] * inv * 1048576f);
+            qsX[i] = halfW + nx[i] * fov * inv;
+            qsY[i] = halfH - ny[i] * fov * inv;
         }
         for (int i = 1; i < n - 1; i++) {
-            drawTriTex(sx[0], sy[0], izFp[0], uzFp[0], vzFp[0],
-                       sx[i], sy[i], izFp[i], uzFp[i], vzFp[i],
-                       sx[i + 1], sy[i + 1], izFp[i + 1], uzFp[i + 1], vzFp[i + 1], tex, shade, alphaMode);
+            drawTriTex(qsX[0], qsY[0], qIz[0], qUz[0], qVz[0],
+                       qsX[i], qsY[i], qIz[i], qUz[i], qVz[i],
+                       qsX[i + 1], qsY[i + 1], qIz[i + 1], qUz[i + 1], qVz[i + 1], tex, shade, alphaMode);
         }
     }
 
     private int clipNear(int count, float nearZ, boolean withUV) {
         int out = 0;
         for (int i = 0; i < count; i++) {
-            int j = (i + 1) % count;
+            int j = i + 1;
+            if (j == count) j = 0;
             boolean inI = cz[i] >= nearZ, inJ = cz[j] >= nearZ;
             if (inI) {
                 nx[out] = cx[i]; ny[out] = cy[i]; nz[out] = cz[i];
@@ -1132,43 +1387,62 @@ public class Renderer3D {
     private void drawTriSolid(float x0, float y0, int iz0,
                               float x1, float y1, int iz1,
                               float x2, float y2, int iz2, int solidColor) {
-        float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-        if (Math.abs(area) < 0.5f) return;
+        float dx1 = x1 - x0, dy1 = y1 - y0;
+        float dx2 = x2 - x0, dy2 = y2 - y0;
+        float area = dx1 * dy2 - dy1 * dx2;
+        if (area < 0.5f && area > -0.5f) return;
         float invArea = 1.0f / area;
 
-        int minX = Math.max(0, (int) Math.min(x0, Math.min(x1, x2)));
-        int maxX = Math.min(sw - 1, (int) Math.max(x0, Math.max(x1, x2)));
-        int minY = Math.max(0, (int) Math.min(y0, Math.min(y1, y2)));
-        int maxY = Math.min(sh - 1, (int) Math.max(y0, Math.max(y1, y2)));
-        if (minX > maxX || minY > maxY) return;
+        float d1iz = (float) (iz1 - iz0);
+        float d2iz = (float) (iz2 - iz0);
+        float dizDxF = (d1iz * dy2 - d2iz * dy1) * invArea;
+        float dizDyF = (d2iz * dx1 - d1iz * dx2) * invArea;
+        int dizDx = (int) dizDxF;
+        float rx0 = x0, ry0 = y0;
+        int rIz0 = iz0;
 
-        int dw0dx = (int) (((y1 - y2) * invArea) * 65536f);
-        int dw0dy = (int) (((x2 - x1) * invArea) * 65536f);
-        int dw1dx = (int) (((y2 - y0) * invArea) * 65536f);
-        int dw1dy = (int) (((x0 - x2) * invArea) * 65536f);
+        float t;
+        if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+        if (y1 > y2) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+        if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
 
-        float ppx0 = minX + 0.5f, ppy0 = minY + 0.5f;
-        int w0Row = (int) (((x1 - ppx0) * (y2 - ppy0) - (y1 - ppy0) * (x2 - ppx0)) * invArea * 65536f);
-        int w1Row = (int) (((x2 - ppx0) * (y0 - ppy0) - (y2 - ppy0) * (x0 - ppx0)) * invArea * 65536f);
+        int yStart = (int) Math.ceil(y0 - 0.5f);
+        int yEnd = (int) Math.ceil(y2 - 0.5f) - 1;
+        if (yStart < 0) yStart = 0;
+        if (yEnd >= sh) yEnd = sh - 1;
+        if (yStart > yEnd) return;
 
-        int diz0 = (iz0 - iz2) >> 8, diz1 = (iz1 - iz2) >> 8;
+        float dy02 = y2 - y0;
+        if (dy02 < 0.0001f) return;
+        float dxLong = (x2 - x0) / dy02;
+        float dy01 = y1 - y0;
+        float dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
+        float dy12 = y2 - y1;
+        float dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
 
-        for (int scrY = minY; scrY <= maxY; scrY++) {
-            int row = scrY * sw;
-            int w0 = w0Row, w1 = w1Row;
-            for (int scrX = minX; scrX <= maxX; scrX++) {
-                int w2 = 65536 - w0 - w1;
-                if (w0 >= -128 && w1 >= -128 && w2 >= -128) {
-                    int iz = iz2 + ((w0 >> 8) * diz0) + ((w1 >> 8) * diz1);
-                    int idx = row + scrX;
-                    if (iz > invZBuf[idx]) {
-                        invZBuf[idx] = iz;
-                        screenBuf[idx] = solidColor;
-                    }
+        for (int scrY = yStart; scrY <= yEnd; scrY++) {
+            float py = scrY + 0.5f;
+            float xa = x0 + (py - y0) * dxLong;
+            float xb = (py < y1) ? (x0 + (py - y0) * dxTop) : (x1 + (py - y1) * dxBot);
+            if (xa > xb) { t = xa; xa = xb; xb = t; }
+            if (xa < 0f) xa = 0f;
+            if (xb > sw) xb = sw;
+            int xStart = (int) (xa + 0.49999f);
+            int xEnd = (int) (xb + 0.49999f) - 1;
+            if (xStart > xEnd) continue;
+            if (xEnd >= sw) xEnd = sw - 1;
+
+            int iz = rIz0 + (int) (((xStart + 0.5f) - rx0) * dizDxF + (py - ry0) * dizDyF);
+            int idx = scrY * sw + xStart;
+            int endIdx = scrY * sw + xEnd;
+            while (idx <= endIdx) {
+                if (iz > invZBuf[idx]) {
+                    invZBuf[idx] = iz;
+                    screenBuf[idx] = solidColor;
                 }
-                w0 += dw0dx; w1 += dw1dx;
+                iz += dizDx;
+                idx++;
             }
-            w0Row += dw0dy; w1Row += dw1dy;
         }
     }
 
@@ -1176,61 +1450,153 @@ public class Renderer3D {
                             float x1, float y1, int iz1, int uz1, int vz1,
                             float x2, float y2, int iz2, int uz2, int vz2,
                             int[] tex, float shade, int alphaMode) {
-        float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-        if (Math.abs(area) < 0.5f) return;
+        float dx1 = x1 - x0, dy1 = y1 - y0;
+        float dx2 = x2 - x0, dy2 = y2 - y0;
+        float area = dx1 * dy2 - dy1 * dx2;
+        if (area < 0.5f && area > -0.5f) return;
         float invArea = 1.0f / area;
 
-        int minX = Math.max(0, (int) Math.min(x0, Math.min(x1, x2)));
-        int maxX = Math.min(sw - 1, (int) Math.max(x0, Math.max(x1, x2)));
-        int minY = Math.max(0, (int) Math.min(y0, Math.min(y1, y2)));
-        int maxY = Math.min(sh - 1, (int) Math.max(y0, Math.max(y1, y2)));
-        if (minX > maxX || minY > maxY) return;
+        float d1iz = (float) (iz1 - iz0), d2iz = (float) (iz2 - iz0);
+        float d1uz = (float) (uz1 - uz0), d2uz = (float) (uz2 - uz0);
+        float d1vz = (float) (vz1 - vz0), d2vz = (float) (vz2 - vz0);
 
+        float dizDxF = (d1iz * dy2 - d2iz * dy1) * invArea;
+        float dizDyF = (d2iz * dx1 - d1iz * dx2) * invArea;
+        float duzDxF = (d1uz * dy2 - d2uz * dy1) * invArea;
+        float duzDyF = (d2uz * dx1 - d1uz * dx2) * invArea;
+        float dvzDxF = (d1vz * dy2 - d2vz * dy1) * invArea;
+        float dvzDyF = (d2vz * dx1 - d1vz * dx2) * invArea;
+
+        int dizDx = (int) dizDxF;
+        int duzDx = (int) duzDxF;
+        int dvzDx = (int) dvzDxF;
+
+        float rx0 = x0, ry0 = y0;
+        int rIz0 = iz0, rUz0 = uz0, rVz0 = vz0;
         int shInt = (int) (shade * 256);
 
-        int dw0dx = (int) (((y1 - y2) * invArea) * 65536f);
-        int dw0dy = (int) (((x2 - x1) * invArea) * 65536f);
-        int dw1dx = (int) (((y2 - y0) * invArea) * 65536f);
-        int dw1dy = (int) (((x0 - x2) * invArea) * 65536f);
+        float t;
+        if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+        if (y1 > y2) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+        if (y0 > y1) { t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
 
-        float ppx0 = minX + 0.5f, ppy0 = minY + 0.5f;
-        int w0Row = (int) (((x1 - ppx0) * (y2 - ppy0) - (y1 - ppy0) * (x2 - ppx0)) * invArea * 65536f);
-        int w1Row = (int) (((x2 - ppx0) * (y0 - ppy0) - (y2 - ppy0) * (x0 - ppx0)) * invArea * 65536f);
+        int yStart = (int) Math.ceil(y0 - 0.5f);
+        int yEnd = (int) Math.ceil(y2 - 0.5f) - 1;
+        if (yStart < 0) yStart = 0;
+        if (yEnd >= sh) yEnd = sh - 1;
+        if (yStart > yEnd) return;
 
-        int diz0 = (iz0 - iz2) >> 8, diz1 = (iz1 - iz2) >> 8;
-        int duz0 = (uz0 - uz2) >> 8, duz1 = (uz1 - uz2) >> 8;
-        int dvz0 = (vz0 - vz2) >> 8, dvz1 = (vz1 - vz2) >> 8;
+        float dy02 = y2 - y0;
+        if (dy02 < 0.0001f) return;
+        float dxLong = (x2 - x0) / dy02;
+        float dy01 = y1 - y0;
+        float dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
+        float dy12 = y2 - y1;
+        float dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
 
-        for (int scrY = minY; scrY <= maxY; scrY++) {
-            int row = scrY * sw;
-            int w0 = w0Row, w1 = w1Row;
-            for (int scrX = minX; scrX <= maxX; scrX++) {
-                int w2 = 65536 - w0 - w1;
-                if (w0 >= -128 && w1 >= -128 && w2 >= -128) {
-                    int w0s = w0 >> 8, w1s = w1 >> 8;
-                    int iz = iz2 + w0s * diz0 + w1s * diz1;
-                    int idx = row + scrX;
-                    if (iz > invZBuf[idx] && iz > 16) {
-                        int izSub = iz >> 4;
-                        int uz = uz2 + w0s * duz0 + w1s * duz1;
-                        int vz = vz2 + w0s * dvz0 + w1s * dvz1;
-                        int tu = (uz / izSub) & 7;
-                        int tv = (vz / izSub) & 7;
-                        int c = tex[(tv << 3) + tu];
-                        if (alphaMode == 1 && (c & 0x00FFFFFF) == 0) {
-                            w0 += dw0dx; w1 += dw1dx;
-                            continue;
+        boolean fastOpaque = (alphaMode == 0 && shInt >= 256);
+
+        for (int scrY = yStart; scrY <= yEnd; scrY++) {
+            float py = scrY + 0.5f;
+            float xa = x0 + (py - y0) * dxLong;
+            float xb = (py < y1) ? (x0 + (py - y0) * dxTop) : (x1 + (py - y1) * dxBot);
+            if (xa > xb) { t = xa; xa = xb; xb = t; }
+            if (xa < 0f) xa = 0f;
+            if (xb > sw) xb = sw;
+            int xStart = (int) (xa + 0.49999f);
+            int xEnd = (int) (xb + 0.49999f) - 1;
+            if (xStart > xEnd) continue;
+            if (xEnd >= sw) xEnd = sw - 1;
+
+            float fdx = (xStart + 0.5f) - rx0;
+            float fdy = py - ry0;
+            int iz = rIz0 + (int) (fdx * dizDxF + fdy * dizDyF);
+            int uz = rUz0 + (int) (fdx * duzDxF + fdy * duzDyF);
+            int vz = rVz0 + (int) (fdx * dvzDxF + fdy * dvzDyF);
+
+            int idx = scrY * sw + xStart;
+            int rem = xEnd - xStart + 1;
+
+            int den0 = iz >> 12;
+            if (den0 < 1) den0 = 1;
+            int u0 = (uz / den0) << 8;
+            int v0 = (vz / den0) << 8;
+
+            while (rem > 0) {
+                int stepCnt;
+                int spanPixels;
+                int nextIz, nextUz, nextVz;
+                int u1, v1, duStep, dvStep;
+
+                if (rem == 1) {
+                    stepCnt = 1;
+                    spanPixels = 1;
+                    nextIz = iz; nextUz = uz; nextVz = vz;
+                    u1 = u0; v1 = v0;
+                    duStep = 0; dvStep = 0;
+                } else if (rem > 16) {
+                    stepCnt = 16;
+                    spanPixels = 16;
+                    nextIz = iz + (dizDx << 4);
+                    nextUz = uz + (duzDx << 4);
+                    nextVz = vz + (dvzDx << 4);
+                    int den1 = nextIz >> 12;
+                    if (den1 < 1) den1 = 1;
+                    u1 = (nextUz / den1) << 8;
+                    v1 = (nextVz / den1) << 8;
+                    duStep = (u1 - u0) >> 4;
+                    dvStep = (v1 - v0) >> 4;
+                } else {
+                    stepCnt = rem - 1;
+                    spanPixels = rem;
+                    nextIz = iz + dizDx * stepCnt;
+                    nextUz = uz + duzDx * stepCnt;
+                    nextVz = vz + dvzDx * stepCnt;
+                    int den1 = nextIz >> 12;
+                    if (den1 < 1) den1 = 1;
+                    u1 = (nextUz / den1) << 8;
+                    v1 = (nextVz / den1) << 8;
+                    duStep = (u1 - u0) / stepCnt;
+                    dvStep = (v1 - v0) / stepCnt;
+                }
+
+                int curIz = iz;
+                int uFp = u0;
+                int vFp = v0;
+                if (fastOpaque) {
+                    for (int k = 0; k < spanPixels; k++) {
+                        if (curIz > invZBuf[idx] && curIz > 16) {
+                            invZBuf[idx] = curIz;
+                            screenBuf[idx] = 0xFF000000 | tex[((vFp >> 13) & 56) | ((uFp >> 16) & 7)];
                         }
-                        invZBuf[idx] = iz;
-                        int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                        int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                        int b = ((c & 0xFF) * shInt) >> 8;
-                        screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                        uFp += duStep; vFp += dvStep; curIz += dizDx; idx++;
+                    }
+                } else {
+                    for (int k = 0; k < spanPixels; k++) {
+                        if (curIz > invZBuf[idx] && curIz > 16) {
+                            int c = tex[((vFp >> 13) & 56) | ((uFp >> 16) & 7)];
+                            if (alphaMode == 1 && (c & 0x00FFFFFF) == 0) {
+                                uFp += duStep; vFp += dvStep; curIz += dizDx; idx++;
+                                continue;
+                            }
+                            invZBuf[idx] = curIz;
+                            if (shInt >= 256) {
+                                screenBuf[idx] = 0xFF000000 | c;
+                            } else {
+                                int r = (((c >> 16) & 0xFF) * shInt) >> 8;
+                                int g = (((c >> 8) & 0xFF) * shInt) >> 8;
+                                int b = ((c & 0xFF) * shInt) >> 8;
+                                screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                            }
+                        }
+                        uFp += duStep; vFp += dvStep; curIz += dizDx; idx++;
                     }
                 }
-                w0 += dw0dx; w1 += dw1dx;
+
+                rem -= spanPixels;
+                u0 = u1; v0 = v1;
+                iz = nextIz; uz = nextUz; vz = nextVz;
             }
-            w0Row += dw0dy; w1Row += dw1dy;
         }
     }
 }
