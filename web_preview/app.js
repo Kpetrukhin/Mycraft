@@ -15,6 +15,7 @@
     'MenuUI.java',
     'Mob.java',
     'Renderer3D.java',
+    'ScreenMessage.java',
     'WaterSystem.java',
     'WorldGen.java'
   ];

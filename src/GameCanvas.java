@@ -228,6 +228,39 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
 
+    public int summonMobs(int mobType, int count) {
+        if (count < 1) count = 1;
+        if (count > 64) count = 64;
+        float sin = (float) Math.sin(yaw);
+        float cos = (float) Math.cos(yaw);
+        int baseY = (int) Math.floor(py + 0.1f);
+        int spawned = 0;
+        for (int i = 0; i < count; i++) {
+            if (mobs.size() >= maxEntities) break;
+            float ox = (count == 1) ? 0f : (rnd.nextFloat() - 0.5f) * 2.0f;
+            float oz = (count == 1) ? 0f : (rnd.nextFloat() - 0.5f) * 2.0f;
+            float fx = px + sin * 2.5f + ox;
+            float fz = pz + cos * 2.5f + oz;
+            if (fx < 1.2f) fx = 1.2f;
+            if (fx > WorldGen.W - 1.2f) fx = WorldGen.W - 1.2f;
+            if (fz < 1.2f) fz = 1.2f;
+            if (fz > WorldGen.D - 1.2f) fz = WorldGen.D - 1.2f;
+            int mx = (int) Math.floor(fx);
+            int mz = (int) Math.floor(fz);
+            float my;
+            if (baseY >= 1 && baseY < WorldGen.H - 2 &&
+                isPassableBlock(getBlock(mx, baseY, mz)) &&
+                isPassableBlock(getBlock(mx, baseY + 1, mz))) {
+                my = baseY + 0.05f;
+            } else {
+                my = findGroundY(mx, mz);
+            }
+            mobs.addElement(new Mob(mobType, fx, my, fz));
+            spawned++;
+        }
+        return spawned;
+    }
+
     private float findGroundY(int sx, int sz) {
         if (sx < 0) sx = 0; if (sx >= WorldGen.W) sx = WorldGen.W - 1;
         if (sz < 0) sz = 0; if (sz >= WorldGen.D) sz = WorldGen.D - 1;
@@ -814,7 +847,9 @@ public class GameCanvas extends Canvas implements Runnable {
                         } else if (m.type == Mob.TYPE_SKELETON) {
                             drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
                             if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
-                        } 
+                        } else if (m.type == Mob.TYPE_MAGMA) {
+                            drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
+                        }
                         mobs.removeElementAt(i);
                     }
                     return true;
@@ -868,9 +903,17 @@ public class GameCanvas extends Canvas implements Runnable {
             if (m.panicTicks > 0) m.panicTicks--;
             if (m.attackCooldown > 0) m.attackCooldown--;
             if (m.jumpCooldown > 0 && m.onGround) m.jumpCooldown--;
+            if (m.flyTicks > 0) m.flyTicks--;
+
+            boolean isBlaze = (m.type == Mob.TYPE_BLAZE);
+            boolean isMagma = (m.type == Mob.TYPE_MAGMA);
+            boolean blazeRetreating = false;
+            boolean blazeClimb = false;
+            boolean blazeLockYaw = false;
+            boolean magmaAggro = false;
 
             if (m.isHostile()) {
-                if (isDay) {
+                if (isDay && (m.type == Mob.TYPE_ZOMBIE || m.type == Mob.TYPE_SKELETON)) {
                     int mxBlk = (int) Math.floor(m.x);
                     int myBlk = (int) Math.floor(m.y + 0.5f);
                     int mzBlk = (int) Math.floor(m.z);
@@ -914,6 +957,17 @@ public class GameCanvas extends Canvas implements Runnable {
                                 m.attackCooldown = 25;
                             }
                         }
+                    } else if (isMagma) {
+                        if (dSq <= 25f) {
+                            magmaAggro = true;
+                            m.targetX = px;
+                            m.targetZ = pz;
+                            m.waitTicks = 0;
+                            if (dSq < 1.3f && Math.abs(py - m.y) < 1.5f && m.attackCooldown == 0) {
+                                damagePlayer(3);
+                                m.attackCooldown = 25;
+                            }
+                        }
                     } else if (m.type == Mob.TYPE_SKELETON) {
                         if (dSq <= 64f) { // Видит игрока на 8 блоков и подходит на 5
                             float dist = (float) Math.sqrt(Math.max(0.01f, dSq));
@@ -942,6 +996,52 @@ public class GameCanvas extends Canvas implements Runnable {
                                 m.attackCooldown = 35;
                             }
                         }
+                    } else if (isBlaze) {
+                        if (dSq <= 64f) { // Как скелет: видит на 8 блоков и держит дистанцию 2..5 блоков
+                            float dist = (float) Math.sqrt(Math.max(0.01f, dSq));
+                            m.yaw = fastAtan2(toPx, toPz);
+                            blazeLockYaw = true;
+                            if (dist < 2.0f) {
+                                blazeRetreating = true;
+                                float backX = -(toPx / dist);
+                                float backZ = -(toPz / dist);
+                                m.targetX = Math.max(1.5f, Math.min(WorldGen.W - 1.5f, m.x + backX * 2.5f));
+                                m.targetZ = Math.max(1.5f, Math.min(WorldGen.D - 1.5f, m.z + backZ * 2.5f));
+                                m.waitTicks = 0;
+
+                                // Если позади стена или нет блоков (обрыв/воздух) — взлетает и отлетает
+                                float checkDist = m.width * 0.5f + 0.45f;
+                                int rxBlk = (int) Math.floor(m.x + backX * checkDist);
+                                int rzBlk = (int) Math.floor(m.z + backZ * checkDist);
+                                int rxFar = (int) Math.floor(m.x + backX * (checkDist + 0.5f));
+                                int rzFar = (int) Math.floor(m.z + backZ * (checkDist + 0.5f));
+                                int myFloor = (int) Math.floor(m.y + 0.1f);
+                                boolean wallBehind = !isPassableBlock(getBlock(rxBlk, myFloor, rzBlk)) ||
+                                                     !isPassableBlock(getBlock(rxBlk, myFloor + 1, rzBlk));
+                                boolean noGroundBehind = isPassableBlock(getBlock(rxBlk, myFloor - 1, rzBlk)) ||
+                                                         isPassableBlock(getBlock(rxFar, myFloor - 1, rzFar));
+                                if (wallBehind || noGroundBehind || m.isFlying) {
+                                    m.isFlying = true;
+                                    m.flyTicks = 50;
+                                    if (wallBehind) blazeClimb = true;
+                                }
+                            } else if (dist > 5.0f) {
+                                m.targetX = px;
+                                m.targetZ = pz;
+                                m.waitTicks = 0;
+                            } else {
+                                m.waitTicks = 5;
+                            }
+
+                            // Стреляет, если дистанция <= 5.2 блока
+                            if (dist <= 5.2f && m.attackCooldown == 0) {
+                                float dy = (py + 1.1f) - (m.y + 1.25f);
+                                float spdA = 0.45f;
+                                arrows.addElement(new Arrow(m.x, m.y + 1.25f, m.z,
+                                    (toPx / dist) * spdA, (dy / dist) * spdA + 0.04f, (toPz / dist) * spdA, false));
+                                m.attackCooldown = 35;
+                            }
+                        }
                     }
                 }
             }
@@ -949,14 +1049,13 @@ public class GameCanvas extends Canvas implements Runnable {
             float pdx = m.x - px, pdz = m.z - pz;
             if (pdx * pdx + pdz * pdz > activeDistSq) continue;
 
-            boolean isMagma = (m.type == Mob.TYPE_MAGMA);
             if (isMagma) {
-                if (m.waitTicks > 0 && m.panicTicks <= 0 && m.onGround) {
+                if (m.waitTicks > 0 && m.panicTicks <= 0 && !magmaAggro && m.onGround) {
                     m.waitTicks--;
                 } else {
                     float dx = m.targetX - m.x, dz = m.targetZ - m.z;
                     float distSq = dx * dx + dz * dz;
-                    if (m.onGround && distSq < 0.25f) {
+                    if (m.onGround && !magmaAggro && distSq < 0.25f) {
                         m.waitTicks = 12 + rnd.nextInt(25);
                         float ang = rnd.nextFloat() * 6.28f;
                         float r = 2.0f + rnd.nextFloat() * 3.5f;
@@ -970,7 +1069,7 @@ public class GameCanvas extends Canvas implements Runnable {
                             m.onGround = false;
                         }
                         if (!m.onGround) {
-                            float spd = (m.panicTicks > 0) ? 0.16f : 0.10f;
+                            float spd = (m.panicTicks > 0) ? 0.16f : (magmaAggro ? 0.12f : 0.10f);
                             if (spd > dist) spd = dist;
                             float mx = (dx / dist) * spd;
                             float mz = (dz / dist) * spd;
@@ -998,39 +1097,95 @@ public class GameCanvas extends Canvas implements Runnable {
                     float spd = (m.panicTicks > 0) ? 0.14f : (m.isHostile() ? 0.09f : 0.06f);
                     float mx = (dx / dist) * spd;
                     float mz = (dz / dist) * spd;
-                    m.yaw = fastAtan2(dx, dz);
+                    if (!blazeLockYaw) m.yaw = fastAtan2(dx, dz);
 
                     float hw = m.width * 0.45f;
                     byte bx = getBlock((int) Math.floor(m.x + mx + (mx > 0 ? hw : -hw)), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z));
                     byte bz = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z + mz + (mz > 0 ? hw : -hw)));
                     boolean blockedX = !isPassableBlock(bx);
                     boolean blockedZ = !isPassableBlock(bz);
+                    if (isBlaze) {
+                        byte bxTop = getBlock((int) Math.floor(m.x + mx + (mx > 0 ? hw : -hw)), (int) Math.floor(m.y + 1.1f), (int) Math.floor(m.z));
+                        byte bzTop = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 1.1f), (int) Math.floor(m.z + mz + (mz > 0 ? hw : -hw)));
+                        if (!isPassableBlock(bxTop)) blockedX = true;
+                        if (!isPassableBlock(bzTop)) blockedZ = true;
+                    }
 
                     if (!blockedX) m.x += mx;
                     if (!blockedZ) m.z += mz;
-                    if ((blockedX || blockedZ) && m.onGround) {
-                        m.vy = 0.36f;
-                        m.onGround = false;
+                    if (blockedX || blockedZ) {
+                        if (isBlaze) {
+                            m.isFlying = true;
+                            m.flyTicks = 50;
+                            blazeClimb = true;
+                        } else if (m.onGround) {
+                            m.vy = 0.36f;
+                            m.onGround = false;
+                        }
                     }
                 }
             }
 
-            m.vy -= 0.05f;
-            if (m.vy < -0.6f) m.vy = -0.6f;
-            float nextY = m.y + m.vy;
-            byte below = getBlock((int) Math.floor(m.x), (int) Math.floor(nextY), (int) Math.floor(m.z));
-            if (isPassableBlock(below)) {
-                m.y = nextY;
-                m.onGround = false;
-            } else {
-                if (m.vy < 0) {
-                    m.y = (float) Math.floor(nextY) + 1.0f;
-                    if (isMagma && !m.onGround) {
-                        m.jumpCooldown = (m.panicTicks > 0) ? 5 : (10 + rnd.nextInt(12));
+            if (isBlaze) {
+                if (m.isFlying) {
+                    if (m.flyTicks <= 0 && !blazeRetreating) {
+                        m.isFlying = false;
+                    } else if (blazeClimb) {
+                        if (m.y < WorldGen.H - 3) m.vy = 0.14f;
+                        else m.vy = 0f;
+                    } else if (blazeRetreating) {
+                        float targetHoverY = py + 1.2f;
+                        if (m.y < targetHoverY && m.y < WorldGen.H - 3) m.vy = 0.08f;
+                        else if (m.y > targetHoverY + 0.8f) m.vy = -0.04f;
+                        else m.vy = 0f;
+                    } else {
+                        byte underNow = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y - 0.35f), (int) Math.floor(m.z));
+                        if (isPassableBlock(underNow)) {
+                            m.vy = (m.flyTicks > 15) ? 0f : -0.05f;
+                        } else {
+                            m.vy = 0f;
+                            m.isFlying = false;
+                            m.flyTicks = 0;
+                        }
                     }
-                    m.onGround = true;
                 }
-                m.vy = 0;
+                if (!m.isFlying) {
+                    m.vy -= 0.025f;
+                    if (m.vy < -0.22f) m.vy = -0.22f;
+                }
+            } else {
+                m.vy -= 0.05f;
+                if (m.vy < -0.6f) m.vy = -0.6f;
+            }
+
+            float nextY = m.y + m.vy;
+            if (isBlaze && m.vy > 0f) {
+                byte above = getBlock((int) Math.floor(m.x), (int) Math.floor(nextY + m.height), (int) Math.floor(m.z));
+                if (isPassableBlock(above)) {
+                    m.y = nextY;
+                    m.onGround = false;
+                } else {
+                    m.vy = 0f;
+                }
+            } else {
+                byte below = getBlock((int) Math.floor(m.x), (int) Math.floor(nextY), (int) Math.floor(m.z));
+                if (isPassableBlock(below)) {
+                    m.y = nextY;
+                    m.onGround = false;
+                } else {
+                    if (m.vy < 0) {
+                        m.y = (float) Math.floor(nextY) + 1.0f;
+                        if (isMagma && !m.onGround) {
+                            m.jumpCooldown = (m.panicTicks > 0 || magmaAggro) ? 5 : (10 + rnd.nextInt(12));
+                        }
+                        m.onGround = true;
+                        if (isBlaze && !blazeClimb) {
+                            m.isFlying = false;
+                            m.flyTicks = 0;
+                        }
+                    }
+                    m.vy = 0;
+                }
             }
         }
     }
@@ -1159,6 +1314,8 @@ public class GameCanvas extends Canvas implements Runnable {
                             } else if (m.type == Mob.TYPE_SKELETON) {
                                 drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
                                 if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
+                            } else if (m.type == Mob.TYPE_MAGMA) {
+                                drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
                             }
                             mobs.removeElementAt(j);
                         }
@@ -1366,7 +1523,7 @@ public class GameCanvas extends Canvas implements Runnable {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
             renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater);
             if (state == ST_GAME) {
-                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, chat.log, showFps, currentFps, isCreative, hp, hunger);
+                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger);
             }
         } else if (state == ST_MENU) {
             MenuUI.drawMenu(g, sw, sh, menuIdx);
@@ -1483,14 +1640,20 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
                 // Лук (148): стреляет стрелой (147) по нажатию 3
                 if (item == 148) {
-                    if (arrows.size() < maxEntities && (isCreative || consumeItemFromInv(147))) {
-                        float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
-                        float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
-                        float spdA = 0.65f;
-                        arrows.addElement(new Arrow(
-                            px + sinY * 0.4f, py + getEyeHeight() - 0.1f, pz + cosY * 0.4f,
-                            sinY * cosP * spdA, -sinP * spdA + 0.05f, cosY * cosP * spdA, true
-                        ));
+                    if (arrows.size() < maxEntities) {
+                        if (isCreative || consumeItemFromInv(147)) {
+                            float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
+                            float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
+                            float spdA = 0.65f;
+                            arrows.addElement(new Arrow(
+                                px + sinY * 0.4f, py + getEyeHeight() - 0.1f, pz + cosY * 0.4f,
+                                sinY * cosP * spdA, -sinP * spdA + 0.05f, cosY * cosP * spdA, true
+                            ));
+                        } else {
+                            ScreenMessage.show(ScreenMessage.MSG_NO_ARROWS);
+                        }
+                    } else {
+                        ScreenMessage.show(ScreenMessage.arrowLimit(maxEntities));
                     }
                     return;
                 }
@@ -1521,11 +1684,12 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (hitX != -1 && getBlock(hitX, hitY, hitZ) == 64) {
                         setSpawnerMob(hitX, hitY, hitZ, eggMobType);
                         if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
+                        ScreenMessage.show(ScreenMessage.MSG_SPAWNER_SET);
                         return;
                     }
                     if (placeX != -1) {
                         if (mobs.size() >= maxEntities) {
-                            chat.addMsg("Лимит сущностей: " + maxEntities);
+                            ScreenMessage.show(ScreenMessage.entityLimit(maxEntities));
                             return;
                         }
                         mobs.addElement(new Mob(eggMobType, placeX + 0.5f, placeY + 0.05f, placeZ + 0.5f));
@@ -1727,7 +1891,7 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (pauseIdx == 0) state = ST_GAME;
                 else if (pauseIdx == 1) { settingsFromPause = true; settingsIdx = 0; state = ST_SETTINGS; }
-                else { WorldGen.saveWorld(currentWorldName, blocks); state = ST_MENU; }
+                else { WorldGen.saveWorld(currentWorldName, blocks); ScreenMessage.clear(); state = ST_MENU; }
             }
         } else if (state == ST_MENU) {
             if (action == UP) menuIdx = (menuIdx + 2) % 3;
@@ -1783,6 +1947,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
+                    ScreenMessage.clear();
                     state = ST_GAME;
                 }
             }
@@ -1816,6 +1981,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
+                    ScreenMessage.clear();
                     state = ST_GAME;
                 }
             }

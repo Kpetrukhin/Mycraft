@@ -78,7 +78,7 @@ public class MenuUI {
     public static void drawHUD(Graphics g, int sw, int sh,
                                int[] invItem, int[] invCount, int selectedSlot,
                                Renderer3D renderer, boolean crouching,
-                               int breakTicks, int breakMax, Vector chatLog,
+                               int breakTicks, int breakMax,
                                boolean showFps, int fps,
                                boolean isCreative, int hp, int hunger) {
         g.setColor(0xFFFFFFFF);
@@ -105,14 +105,7 @@ public class MenuUI {
             topY += 16;
         }
 
-        int startChat = Math.max(0, chatLog.size() - 3);
-        for (int i = startChat; i < chatLog.size(); i++) {
-            g.setColor(0xFF000000);
-            g.drawString((String) chatLog.elementAt(i), 5, topY + 1, Graphics.TOP | Graphics.LEFT);
-            g.setColor(0xFFFFFFFF);
-            g.drawString((String) chatLog.elementAt(i), 4, topY, Graphics.TOP | Graphics.LEFT);
-            topY += 13;
-        }
+        ScreenMessage.draw(g, sw, sh, topY);
 
         int hotIdx = 25 + selectedSlot;
         int curItem = invItem[hotIdx];
