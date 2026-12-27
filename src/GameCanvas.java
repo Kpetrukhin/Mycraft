@@ -616,8 +616,17 @@ public class GameCanvas extends Canvas implements Runnable {
         boolean isBurning = (furnBurnTicks > 0);
         if (wasBurning != isBurning && furnX != -1) {
             byte b = getBlock(furnX, furnY, furnZ);
-            if (isBurning && b >= 20 && b <= 23) setBlock(furnX, furnY, furnZ, (byte) (b + 4));
-            else if (!isBurning && b >= 33 && b <= 36) setBlock(furnX, furnY, furnZ, (byte) (b - 4));
+            if (isBurning) {
+                if (b == 70) setBlock(furnX, furnY, furnZ, (byte) 33);
+                else if (b == 8 || b == 20) setBlock(furnX, furnY, furnZ, (byte) 34);
+                else if (b == 71) setBlock(furnX, furnY, furnZ, (byte) 35);
+                else if (b == 72) setBlock(furnX, furnY, furnZ, (byte) 36);
+            } else {
+                if (b == 33) setBlock(furnX, furnY, furnZ, (byte) 70);
+                else if (b == 34) setBlock(furnX, furnY, furnZ, (byte) 20);
+                else if (b == 35) setBlock(furnX, furnY, furnZ, (byte) 71);
+                else if (b == 36) setBlock(furnX, furnY, furnZ, (byte) 72);
+            }
         }
     }
 
@@ -661,7 +670,7 @@ public class GameCanvas extends Canvas implements Runnable {
         if (id == 1 || id == 2 || id == 14 || id == 21 || id == 23 || id == 25 || id == 26) base = 6;
         else if (id == 45) base = 4; // Стекло
         else if (id == 48) base = 5; // Кактус
-        else if (id == 4 || id == 6 || id == 13 || id == 15 || id == 16 || id == 19 || (id >= 28 && id <= 39) || id == 49 || id == 50) base = 12;
+        else if (id == 4 || id == 6 || id == 13 || id == 15 || id == 16 || id == 19 || (id >= 37 && id <= 39) || id == 73 || id == 49 || id == 50 || id == 52) base = 12;
         else if (id == 30 || id == 51) base = 80; // Обсидиан
         else if (id == 9 || id == 10 || id == 17 || id == 24) base = 36;
         else if (id == 31) base = 8; // Незерак
@@ -672,8 +681,8 @@ public class GameCanvas extends Canvas implements Runnable {
 
         int held = invItem[25 + selectedSlot];
         int bonus = 0; // +15% дер, +30% кам, +45% жел, +65% алм
-        boolean isWoodBlock = (id == 4 || id == 6 || id == 13 || id == 15 || id == 16 || id == 19 || (id >= 28 && id <= 39) || id == 49 || id == 50);
-        boolean isStoneBlock = (id == 3 || id == 8 || id == 9 || id == 10 || id == 11 || id == 12 || id == 17 || (id >= 20 && id <= 27) || id == 24 || id == 27 || id == 28 || id == 30 || id == 31 || (id >= 53 && id <= 63));
+        boolean isWoodBlock = (id == 4 || id == 6 || id == 13 || id == 15 || id == 16 || id == 19 || (id >= 37 && id <= 39) || id == 73 || id == 49 || id == 50 || id == 52);
+        boolean isStoneBlock = (id == 3 || id == 8 || id == 9 || id == 10 || id == 11 || id == 12 || id == 17 || id == 20 || id == 22 || id == 24 || id == 27 || id == 28 || id == 30 || id == 31 || (id >= 33 && id <= 36) || (id >= 53 && id <= 63) || (id >= 70 && id <= 72));
 
         boolean isDirtBlock = (id == 1 || id == 2 || id == 14 || id == 21 || id == 23 || id == 25 || id == 26);
 
@@ -1671,12 +1680,12 @@ public class GameCanvas extends Canvas implements Runnable {
         if (b == 21) return (rnd.nextInt(4) == 0) ? 153 : 21; // Гравий -> Кремень (25%) или гравий
         if (b == 23) return 140; // Глина -> Комок глины
 
-        // Повернутые печки (20..23 обычные, 33..36 горящие) -> Печка (8)
-        if ((b >= 20 && b <= 23) || (b >= 33 && b <= 36)) return 8;
+        // Повернутые печки (20, 70..72 обычные, 33..36 горящие) -> Печка (8)
+        if (b == 20 || (b >= 70 && b <= 72) || (b >= 33 && b <= 36)) return 8;
         // Верстак (16) -> Верстак (16)
         if (b == 16) return 16;
-        // Сундуки (19 и повернутые 37..39) -> Сундук (19)
-        if (b == 19 || (b >= 37 && b <= 39)) return 19;
+        // Сундуки (19 и повернутые 37..39, 73) -> Сундук (19)
+        if (b == 19 || (b >= 37 && b <= 39) || b == 73) return 19;
 
         int held = invItem[25 + selectedSlot];
         boolean hasWoodPick = (held == 111 || held == 183);
@@ -2150,7 +2159,7 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private boolean isProtectedStructureBlock(byte b) {
-        return b == 19 || (b >= 37 && b <= 39) || b == 64;
+        return b == 19 || (b >= 37 && b <= 39) || b == 73 || b == 64;
     }
 
     private void ensurePortalAt(int minX, int minY, int minZ, boolean axisX, int pw, int ph) {
@@ -2722,9 +2731,9 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (belowB == 49) { setBlock(hitX, hitY - 1, hitZ, (byte) 52); return; }
                     if (belowB == 52) { setBlock(hitX, hitY - 1, hitZ, (byte) 49); return; }
                     if (targetB == 16) { wbCursor = 0; menuSlot = 5 + selectedSlot; state = ST_WORKBENCH; return; }
-                    if (targetB == 8 || targetB == 20 || (targetB >= 33 && targetB <= 36)) {
+                    if (targetB == 8 || targetB == 20 || (targetB >= 70 && targetB <= 72) || (targetB >= 33 && targetB <= 36)) {
  furnX = hitX; furnY = hitY; furnZ = hitZ; furnCursor = 0; menuSlot = 5 + selectedSlot; state = ST_FURNACE; return; }
-                    if (targetB == 19 || (targetB >= 37 && targetB <= 39)) { openChestAt(hitX, hitY, hitZ); return; }
+                    if (targetB == 19 || (targetB >= 37 && targetB <= 39) || targetB == 73) { openChestAt(hitX, hitY, hitZ); return; }
                 }
                 if (emptyHand) return;
 
@@ -2884,8 +2893,17 @@ public class GameCanvas extends Canvas implements Runnable {
                     boolean needCollisionCheck = !isPassableBlock((byte) item);
                     if (needCollisionCheck && blockOverlapsPlayer(placeX, placeY, placeZ)) return;
                     byte blk = (byte) item;
-                    if (item == 8) blk = (byte) (20 + getFacingDir());
-                    else if (item == 19) blk = (byte) (37 + (getFacingDir() % 3));
+                    if (item == 8) {
+                        int dir = getFacingDir();
+                        if (dir == 0) blk = 70;
+                        else if (dir == 1) blk = 20;
+                        else if (dir == 2) blk = 71;
+                        else blk = 72;
+                    } else if (item == 19) {
+                        int dir = getFacingDir();
+                        if (dir == 3) blk = 73;
+                        else blk = (byte) (37 + dir);
+                    }
                     if (blk == 18 || blk == 32) waterSys.setLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, blk);
                     if (blk == 14 || blk == 21) settleSandColumn(placeX, placeY, placeZ);

@@ -2,7 +2,7 @@ import javax.microedition.lcdui.*;
 import java.util.Vector;
 
 public class Renderer3D {
-    public static final int MAX_BLOCK_ID = 69;
+    public static final int MAX_BLOCK_ID = 73;
     public static final int ITEM_START = 101;
     public static final int ITEM_COUNT = 91;
     private int[] nearGreedyStamp;
@@ -202,7 +202,7 @@ public class Renderer3D {
                 lodBaseRGB[b][side] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
             }
             int iconFace = 1;
-            if (b == 8 || b == 16 || b == 19 || b == 20) iconFace = 3;
+            if (b == 8 || b == 16 || b == 19 || b == 20 || (b >= 37 && b <= 39) || (b >= 70 && b <= 73)) iconFace = 3;
             else if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || (b >= 64 && b <= 69) || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
             int[] src8 = texRGB[tb][iconFace];
             int[] dst16 = new int[256];
@@ -350,14 +350,20 @@ public class Renderer3D {
         }
     }
      private int getTexBlock(byte id) {
-        if (id == 20 || (id >= 33 && id <= 36)) return 8;
-        if (id >= 37 && id <= 39) return 19;
+        if (id == 20 || (id >= 33 && id <= 36) || (id >= 70 && id <= 72)) return 8;
+        if ((id >= 37 && id <= 39) || id == 73) return 19;
         return id;
     }
     
     private int[] getFacePixels(byte id, int side) {
         if (id == 8 || id == 20) {
             if (side == 3) return texRGB[8][3];
+        } else if (id == 70) {
+            if (side == 2) return texRGB[8][3];
+        } else if (id == 71) {
+            if (side == 4) return texRGB[8][3];
+        } else if (id == 72) {
+            if (side == 5) return texRGB[8][3];
         } else if (id >= 33 && id <= 36) {
             if (side == (id - 33) + 2) return furnaceLitFront;
         } else if (id == 16) {
@@ -366,6 +372,8 @@ public class Renderer3D {
             if (side == 3) return texRGB[19][3];
         } else if (id >= 37 && id <= 39) {
             if (side == (id - 37) + 2) return texRGB[19][3];
+        } else if (id == 73) {
+            if (side == 5) return texRGB[19][3];
         }
         int tb = getTexBlock(id);
         int face = 1;
@@ -820,7 +828,7 @@ public class Renderer3D {
                     if (checkTopFace && (isInner ? isTransparentOrSpecial(blocks[wIdx + strideY]) : (getBlk(blocks, x, y + 1, z) == 0))) {
                         if (!isLod) {
                             if (nearGreedyStamp[gIdx] != gStamp) {
-                                if (distSq > 6.25f && !isRotUV(id, 0) && id != 8 && id != 16 && id != 19 && !(id >= 20 && id <= 39)) {
+                                if (distSq > 6.25f && !isRotUV(id, 0) && id != 8 && id != 16 && id != 19 && id != 20 && !(id >= 33 && id <= 39) && !(id >= 70 && id <= 73)) {
                                     int runW = 1;
                                     while (runW < 4 && x + runW <= x1 && nearGreedyStamp[gIdx + runW] != gStamp && canMergeNearTop(blocks, x + runW, y, z, id, px, pz, texDistSq)) runW++;
                                     int runD = 1;
@@ -1312,7 +1320,7 @@ public class Renderer3D {
             if (idx < 0 || idx >= ITEM_COUNT) return;
             tex = itemTexRGB[idx][0];
         } else {
-            int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19 || d.itemId == 20) ? 3
+            int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19 || d.itemId == 20 || (d.itemId >= 37 && d.itemId <= 39) || (d.itemId >= 70 && d.itemId <= 73)) ? 3
                 : ((d.itemId == 1 || d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || (d.itemId >= 64 && d.itemId <= 69) || (d.itemId >= 40 && d.itemId <= 51 && d.itemId != 47 && d.itemId != 48 && d.itemId != 49)) ? 0 : 1);
             tex = texRGB[d.itemId][iconFace];
         }
