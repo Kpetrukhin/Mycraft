@@ -10,6 +10,7 @@
     'Arrow.java',
     'ChatSystem.java',
     'DroppedItem.java',
+    'EndGen.java',
     'GameCanvas.java',
     'MainMidlet.java',
     'MenuUI.java',

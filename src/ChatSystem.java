@@ -5,8 +5,10 @@ public class ChatSystem {
         "/gm 0", "/gm 1", "/gm s", "/gm c",
         "/time set 0", "/time set 6000", "/time set 13000", "/time set 18000",
         "/gamerule entitycount 20", "/gamerule entitycount 64",
+        "/gamerule keepinventory true", "/gamerule keepinventory false",
         "/summon chicken 1", "/summon pig 1", "/summon zombie 1",
         "/summon skeleton 1", "/summon blaze 1", "/summon magma 1",
+        "/summon enderman 1", "/summon spider 1", "/summon crystal 1", "/summon dragon 1",
         "/give grass 64", "/give dirt 64", "/give stone 64", "/give log 64", "/give leaves 64",
         "/give birch_log 64", "/give birch_leaves 64", "/give furnace 64",
         "/give diamond_ore 64", "/give iron_ore 64", "/give coal_ore 64",
@@ -22,7 +24,8 @@ public class ChatSystem {
         "/give nether_bricks 64", "/give chiseled_nether_bricks 64", "/give cracked_nether_bricks 64",
         "/give nether_gold_ore 64", "/give raw_gold_block 64", "/give raw_iron_block 64",
         "/give nether_quartz_ore 64", "/give quartz_block 64", "/give quartz_pillar 64",
-        "/give quartz_bricks 64", "/give end_stone 64", "/give spawner 64", "/give oak_sapling 64",
+        "/give quartz_bricks 64", "/give end_stone 64", "/give spawner 64", "/give oak_sapling 64", "/give cobweb 64",
+        "/give end_portal_frame 64", "/give end_portal_frame_eye 64", "/give end_portal 64",
         "/give stick 64", "/give string 64", "/give feather 64", "/give porkchop 64", "/give cooked_porkchop 64",
         "/give chicken 64", "/give cooked_chicken 64", "/give apple 64", "/give golden_apple 64",
         "/give bread 64", "/give wheat 64", "/give seeds 64", "/give rotten_flesh 64",
@@ -43,7 +46,8 @@ public class ChatSystem {
         "/give golden_helmet 1", "/give golden_chestplate 1", "/give golden_leggings 1", "/give golden_boots 1",
         "/give diamond_helmet 1", "/give diamond_chestplate 1", "/give diamond_leggings 1", "/give diamond_boots 1",
         "/give spawn_chicken 64", "/give spawn_pig 64", "/give spawn_zombie 64",
-        "/give spawn_skeleton 64", "/give spawn_blaze 64", "/give spawn_magma 64"
+        "/give spawn_skeleton 64", "/give spawn_blaze 64", "/give spawn_magma 64",
+        "/give end_crystal 64"
     };
 
     public Vector log = new Vector();
@@ -167,12 +171,16 @@ public class ChatSystem {
                 addMsg(ScreenMessage.summoned(mobName, spawned));
             }
         } else if (cmd.equals("/gamerule")) {
-            if (args.size() < 3) {
-                addMsg(ScreenMessage.MSG_USAGE_ENTITYCOUNT);
+            if (args.size() < 2) {
+                addMsg(ScreenMessage.MSG_USAGE_GAMERULE);
                 return;
             }
             String rule = ((String) args.elementAt(1)).toLowerCase();
             if (rule.equals("entitycount")) {
+                if (args.size() < 3) {
+                    addMsg(ScreenMessage.MSG_USAGE_ENTITYCOUNT);
+                    return;
+                }
                 try {
                     int val = Integer.parseInt((String) args.elementAt(2));
                     if (val < 2 || val > 256) {
@@ -180,9 +188,27 @@ public class ChatSystem {
                         return;
                     }
                     game.maxEntities = val;
+                    game.savePlayerState();
                     addMsg(ScreenMessage.entityCountSet(val));
                 } catch (Exception e) {
                     addMsg(ScreenMessage.MSG_ERR_NUM_2_256);
+                }
+            } else if (rule.equals("keepinventory")) {
+                if (args.size() < 3) {
+                    addMsg(ScreenMessage.keepInventorySet(game.keepInventory));
+                    return;
+                }
+                String v = ((String) args.elementAt(2)).toLowerCase();
+                if (v.equals("true") || v.equals("1") || v.equals("on")) {
+                    game.keepInventory = true;
+                    game.savePlayerState();
+                    addMsg(ScreenMessage.keepInventorySet(true));
+                } else if (v.equals("false") || v.equals("0") || v.equals("off")) {
+                    game.keepInventory = false;
+                    game.savePlayerState();
+                    addMsg(ScreenMessage.keepInventorySet(false));
+                } else {
+                    addMsg(ScreenMessage.MSG_USAGE_KEEPINVENTORY);
                 }
             } else {
                 addMsg(ScreenMessage.unknownRule(rule));

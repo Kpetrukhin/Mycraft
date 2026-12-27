@@ -8,6 +8,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private static final int ST_CREATE = 3, ST_GAME = 4, ST_PAUSE = 5;
     private static final int ST_INV = 6, ST_DEL_WORLD = 7, ST_CHEATS = 8, ST_CHAT = 9;
     private static final int ST_WORKBENCH = 10, ST_FURNACE = 11, ST_CHEST = 12, ST_DEAD = 13;
+    private static final int ST_GAMERULES = 14;
 
     private static final int INP_RENDER = 1, INP_WNAME = 2, INP_PATTERN = 3;
     private static final int INP_TIME = 4, INP_CHAT = 5, INP_LOD = 6, INP_WSIZE = 7, INP_ENTITYCOUNT = 8, INP_HUD_SIZE = 9;
@@ -31,7 +32,8 @@ public class GameCanvas extends Canvas implements Runnable {
     public int lodDist = 8;
     public boolean camTapMode = false;
     public boolean cheatsEnabled = false;
-    private int settingsIdx = 0, cheatsIdx = 0;
+    private int settingsIdx = 0, cheatsIdx = 0, gameruleIdx = 0;
+    private boolean inWorldSession = false;
 
     private int fpsCounter = 0, currentFps = 0;
     private long lastFpsTime = 0;
@@ -50,26 +52,41 @@ public class GameCanvas extends Canvas implements Runnable {
     private byte[] blocks;
     private byte[] overworldBlocks;
     private byte[] netherBlocks;
+    private byte[] endBlocks;
+    private int overworldSize = 16;
+    private int endSize = EndGen.DEFAULT_MIN_SIZE;
     private boolean inNether = false;
+    private boolean inEnd = false;
+    private boolean endNeedsCrystalScan = false;
+    private boolean endDragonDefeated = false;
+    private long lastDragonHealTime = 0L;
+    private boolean endReturnFromNether = false;
+    private float endReturnX = -1f, endReturnY = -1f, endReturnZ = -1f;
     private boolean portalUpdating = false;
     private int portalTicks = 0;
+    private int activePortalType = 0;
     private boolean portalCooldown = false;
     private int netherChestX = -1, netherChestY = -1, netherChestZ = -1;
     private int[] roofHeight;
     private Vector overworldDrops = new Vector();
     private Vector netherDrops = new Vector();
+    private Vector endDrops = new Vector();
     private Vector overworldMobs = new Vector();
     private Vector netherMobs = new Vector();
+    private Vector endMobs = new Vector();
     private Vector overworldArrows = new Vector();
     private Vector netherArrows = new Vector();
+    private Vector endArrows = new Vector();
     private Vector overworldSpawners = new Vector();
     private Vector netherSpawners = new Vector();
+    private Vector endSpawners = new Vector();
     private Vector drops = overworldDrops;
     private Vector mobs = overworldMobs;
     private Vector arrows = overworldArrows;
     private Vector spawners = overworldSpawners;
 
     public int maxEntities = 20;
+    public boolean keepInventory = false;
     public int worldTime = 1000;
 
     private float px = 8.5f, py = 25.0f, pz = 8.5f;
@@ -106,6 +123,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private int chestCursor = 0;
     private Hashtable overworldChests = new Hashtable();
     private Hashtable netherChests = new Hashtable();
+    private Hashtable endChests = new Hashtable();
     private Hashtable chestStorage = overworldChests;
     private int openChestX = -1, openChestY = -1, openChestZ = -1;
     private void openChestAt(int x, int y, int z) {
@@ -174,6 +192,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (val < 2) val = 2;
                 if (val > 256) val = 256;
                 maxEntities = val;
+                savePlayerState();
             } catch (Exception e) {}
         } else if (target == INP_HUD_SIZE) {
             try { hudSize = Math.max(50, Math.min(300, Integer.parseInt(tr))); } catch (Exception e) {}
@@ -200,20 +219,32 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private void resetDimensionState() {
         inNether = false;
+        inEnd = false;
+        endNeedsCrystalScan = false;
+        endDragonDefeated = false;
+        lastDragonHealTime = 0L;
+        endReturnFromNether = false;
+        endReturnX = -1f; endReturnY = -1f; endReturnZ = -1f;
         portalUpdating = false;
         portalTicks = 0;
+        activePortalType = 0;
         portalCooldown = false;
         netherChestX = -1; netherChestY = -1; netherChestZ = -1;
         overworldDrops.removeAllElements();
         netherDrops.removeAllElements();
+        endDrops.removeAllElements();
         overworldMobs.removeAllElements();
         netherMobs.removeAllElements();
+        endMobs.removeAllElements();
         overworldArrows.removeAllElements();
         netherArrows.removeAllElements();
+        endArrows.removeAllElements();
         overworldSpawners.removeAllElements();
         netherSpawners.removeAllElements();
+        endSpawners.removeAllElements();
         overworldChests.clear();
         netherChests.clear();
+        endChests.clear();
         drops = overworldDrops;
         mobs = overworldMobs;
         arrows = overworldArrows;
@@ -221,17 +252,53 @@ public class GameCanvas extends Canvas implements Runnable {
         chestStorage = overworldChests;
     }
 
-    public void addItemToInventory(int itemId) {
-        if (itemId <= 0) return;
+    public void savePlayerState() {
+        if (!inWorldSession || currentWorldName == null) return;
+        WorldGen.savePlayerData(currentWorldName, invItem, invCount, armorItem, selectedSlot, keepInventory, maxEntities);
+    }
+
+    public boolean addItemToInventory(int itemId) {
+        if (itemId <= 0) return false;
         int maxS = getMaxStack(itemId);
         if (maxS > 1) {
-            for (int i = 25; i < 30; i++) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return; }
-            for (int i = 20; i < 25; i++) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return; }
-            for (int i = 19; i >= 0; i--) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return; }
+            for (int i = 25; i < 30; i++) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return true; }
+            for (int i = 20; i < 25; i++) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return true; }
+            for (int i = 19; i >= 0; i--) if (invItem[i] == itemId && invCount[i] < maxS) { invCount[i]++; return true; }
         }
-        for (int i = 25; i < 30; i++) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return; }
-        for (int i = 20; i < 25; i++) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return; }
-        for (int i = 19; i >= 0; i--) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return; }
+        for (int i = 25; i < 30; i++) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return true; }
+        for (int i = 20; i < 25; i++) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return true; }
+        for (int i = 19; i >= 0; i--) if (invItem[i] == 0 || invCount[i] <= 0) { invItem[i] = itemId; invCount[i] = 1; return true; }
+        return false;
+    }
+
+    private void spawnDeathDrop(int itemId, int count) {
+        if (itemId <= 0 || count <= 0) return;
+        float vx = (rnd.nextFloat() - 0.5f) * 0.22f;
+        float vz = (rnd.nextFloat() - 0.5f) * 0.22f;
+        float vyDrop = 0.14f + rnd.nextFloat() * 0.08f;
+        DroppedItem d = new DroppedItem(itemId, px, py + 0.6f, pz, vx, vyDrop, vz);
+        d.count = count;
+        d.isDeathDrop = true;
+        drops.addElement(d);
+    }
+
+    private void dropAllInventoryItems() {
+        returnGridItems(craftItem, craftCount);
+        returnGridItems(wbItem, wbCount);
+        for (int i = 0; i < 30; i++) {
+            if (invItem[i] > 0 && invCount[i] > 0) {
+                spawnDeathDrop(invItem[i], invCount[i]);
+                invItem[i] = 0;
+                invCount[i] = 0;
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            if (armorItem[i] > 0) {
+                spawnDeathDrop(armorItem[i], 1);
+                armorItem[i] = 0;
+            }
+        }
+        heldSlot = -1;
     }
 
     private void dropItemFromSlot(int slot) {
@@ -253,11 +320,53 @@ public class GameCanvas extends Canvas implements Runnable {
             id == 160 || id == 164 || id == 166 || id == 170 || (id >= 180 && id <= 185)) return 1;
         return 64;
     }
+    private boolean isInLoadedZoneAt(float x, float z, float refX, float refZ) {
+        int loadedRSq = renderDist * renderDist;
+        float dx = x - refX;
+        float dz = z - refZ;
+        return dx * dx + dz * dz <= loadedRSq;
+    }
+
+    private boolean isInLoadedZone(float x, float z) {
+        return isInLoadedZoneAt(x, z, px, pz);
+    }
+
+    private int countMobsInLoadedZoneAt(float refX, float refZ) {
+        int loadedRSq = renderDist * renderDist;
+        int count = 0;
+        for (int i = mobs.size() - 1; i >= 0; i--) {
+            Mob m = (Mob) mobs.elementAt(i);
+            float dx = m.x - refX;
+            float dz = m.z - refZ;
+            if (dx * dx + dz * dz <= loadedRSq) count++;
+        }
+        return count;
+    }
+
+    private int countMobsInLoadedZone() {
+        return countMobsInLoadedZoneAt(px, pz);
+    }
+
+    private int countArrowsInLoadedZone() {
+        int loadedRSq = renderDist * renderDist;
+        int count = 0;
+        for (int i = arrows.size() - 1; i >= 0; i--) {
+            Arrow a = (Arrow) arrows.elementAt(i);
+            float dx = a.x - px;
+            float dz = a.z - pz;
+            if (dx * dx + dz * dz <= loadedRSq) count++;
+        }
+        return count;
+    }
+
     private void spawnInitialMobs() {
         mobs.removeAllElements();
         int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
         int count = Math.max(6, (WorldGen.W * WorldGen.D) / 80);
-        if (count > maxEntities) count = maxEntities;
+        int maxInitial = Math.max(64, maxEntities);
+        if (count > maxInitial) count = maxInitial;
+        float refX = cx + 0.5f, refZ = cz + 0.5f;
+        int loadedAtSpawn = 0;
         for (int i = 0; i < count; i++) {
             int mx, mz;
             if (i == 0) { mx = cx + 3; mz = cz + 3; }
@@ -266,9 +375,14 @@ public class GameCanvas extends Canvas implements Runnable {
                 mx = 2 + rnd.nextInt(Math.max(1, WorldGen.W - 4));
                 mz = 2 + rnd.nextInt(Math.max(1, WorldGen.D - 4));
             }
+            float fx = mx + 0.5f, fz = mz + 0.5f;
+            boolean nearSpawn = isInLoadedZoneAt(fx, fz, refX, refZ);
+            if (nearSpawn && loadedAtSpawn >= maxEntities) continue;
+            if (countMobsInLoadedZoneAt(fx, fz) >= maxEntities) continue;
             float my = findGroundY(mx, mz);
             int type = (i % 2 == 0) ? Mob.TYPE_CHICKEN : Mob.TYPE_PIG;
-            mobs.addElement(new Mob(type, mx + 0.5f, my, mz + 0.5f));
+            mobs.addElement(new Mob(type, fx, my, fz));
+            if (nearSpawn) loadedAtSpawn++;
         }
     }
 
@@ -278,9 +392,10 @@ public class GameCanvas extends Canvas implements Runnable {
         float sin = (float) Math.sin(yaw);
         float cos = (float) Math.cos(yaw);
         int baseY = (int) Math.floor(py + 0.1f);
+        int loadedMobs = countMobsInLoadedZone();
         int spawned = 0;
         for (int i = 0; i < count; i++) {
-            if (mobs.size() >= maxEntities) break;
+            if (loadedMobs >= maxEntities) break;
             float ox = (count == 1) ? 0f : (rnd.nextFloat() - 0.5f) * 2.0f;
             float oz = (count == 1) ? 0f : (rnd.nextFloat() - 0.5f) * 2.0f;
             float fx = px + sin * 2.5f + ox;
@@ -299,7 +414,15 @@ public class GameCanvas extends Canvas implements Runnable {
             } else {
                 my = findGroundY(mx, mz);
             }
+            if (mobType == Mob.TYPE_CRYSTAL) {
+                fx = mx + 0.5f;
+                fz = mz + 0.5f;
+                my = (float) Math.floor(my);
+            } else if (mobType == Mob.TYPE_DRAGON) {
+                my = Math.min(WorldGen.H - 4, my + 3.0f);
+            }
             mobs.addElement(new Mob(mobType, fx, my, fz));
+            loadedMobs++;
             spawned++;
         }
         return spawned;
@@ -541,7 +664,7 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
     private int getBreakTimeTicks(byte id) {
-        if (id == 29) return isCreative ? 2 : 999999; // Бедрок не ломается в выживании
+        if (id == 29 || id == 67 || id == 68 || id == 69) return isCreative ? 2 : 999999; // Бедрок и портал Энда не ломаются в выживании
         if (isCreative) return 2;
         if (id == 5 || id == 7 || (id >= 40 && id <= 44) || id == 46 || id == 47) return 1;
 
@@ -553,6 +676,10 @@ public class GameCanvas extends Canvas implements Runnable {
         else if (id == 30 || id == 51) base = 80; // Обсидиан
         else if (id == 9 || id == 10 || id == 17 || id == 24) base = 36;
         else if (id == 31) base = 8; // Незерак
+        else if (id == 66) {
+            int heldS = invItem[25 + selectedSlot];
+            base = (heldS == 115 || heldS == 137 || heldS == 126 || heldS == 120 || heldS == 181) ? 4 : 12; // Паутина
+        }
 
         int held = invItem[25 + selectedSlot];
         int bonus = 0; // +15% дер, +30% кам, +45% жел, +65% алм
@@ -611,6 +738,10 @@ public class GameCanvas extends Canvas implements Runnable {
             burnTicks = 0;
             k1 = k2 = k4 = k5 = k6 = k8 = k0 = false;
             kUp = kDown = kLeft = kRight = false;
+            if (!keepInventory) {
+                dropAllInventoryItems();
+            }
+            savePlayerState();
             state = ST_DEAD;
         }
     }
@@ -690,16 +821,30 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
 
-        // Ночной спавн Зомби (13000..23000) только в обычном мире
-        if (!inNether && worldTime >= 13000 && worldTime <= 23000 && mobs.size() < Math.min(12, maxEntities) && rnd.nextInt(160) == 0) {
-            float ang = rnd.nextFloat() * 6.28f;
-            float dist = 7f + rnd.nextFloat() * 6f;
-            int zx = (int) (px + (float) Math.sin(ang) * dist);
-            int zz = (int) (pz + (float) Math.cos(ang) * dist);
-                        if (zx >= 1 && zx < WorldGen.W - 1 && zz >= 1 && zz < WorldGen.D - 1) {
-                float zy = findGroundY(zx, zz);
-                int mType = (rnd.nextInt(2) == 0) ? Mob.TYPE_ZOMBIE : Mob.TYPE_SKELETON;
-                mobs.addElement(new Mob(mType, zx + 0.5f, zy, zz + 0.5f));
+        // Спавн мобов по измерениям:
+        // - Обычный мир (ночью): в основном зомби/скелеты, минимум эндерменов
+        // - Ад: чуть больше эндерменов
+        // - Энд: повышенный спавн эндерменов
+        if (!inNether && !inEnd) {
+            if (worldTime >= 13000 && worldTime <= 23000 && rnd.nextInt(160) == 0 && countMobsInLoadedZone() < Math.min(12, maxEntities)) {
+                float ang = rnd.nextFloat() * 6.28f;
+                float dist = 7f + rnd.nextFloat() * 6f;
+                int zx = (int) (px + (float) Math.sin(ang) * dist);
+                int zz = (int) (pz + (float) Math.cos(ang) * dist);
+                if (zx >= 1 && zx < WorldGen.W - 1 && zz >= 1 && zz < WorldGen.D - 1) {
+                    float zy = findGroundY(zx, zz);
+                    int roll = rnd.nextInt(12);
+                    int mType = (roll == 0) ? Mob.TYPE_ENDERMAN : (roll <= 6 ? Mob.TYPE_ZOMBIE : Mob.TYPE_SKELETON);
+                    mobs.addElement(new Mob(mType, zx + 0.5f, zy, zz + 0.5f));
+                }
+            }
+        } else if (inNether) {
+            if (rnd.nextInt(260) == 0 && countMobsInLoadedZone() < Math.min(12, maxEntities)) {
+                trySpawnEndermanNear(5f, 12f, true);
+            }
+        } else if (inEnd) {
+            if (rnd.nextInt(55) == 0 && countMobsInLoadedZone() < Math.min(16, maxEntities)) {
+                trySpawnEndermanNear(4f, 14f, false);
             }
         }
 
@@ -755,10 +900,12 @@ public class GameCanvas extends Canvas implements Runnable {
         }
 
         boolean inWater = isPlayerInWater();
+        boolean inCobweb = (feetB == 66 || getBlock(pbx, (int) Math.floor(py + 1.0f), pbz) == 66);
         boolean onLadder = (feetB == 50 || getBlock(pbx, (int) Math.floor(py + 1.0f), pbz) == 50);
         float sin = (float) Math.sin(yaw), cos = (float) Math.cos(yaw);
         float dx = 0, dz = 0;
         float spd = isFlying ? 0.36f : (inWater ? 0.15f : (crouching ? 0.14f : 0.28f));
+        if (inCobweb && !isFlying) spd *= 0.28f;
         if (k2) { dx += sin * spd; dz += cos * spd; }
         if (k5) { dx -= sin * spd; dz -= cos * spd; }
         if (k4) { dx -= cos * spd; dz += sin * spd; }
@@ -780,6 +927,12 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (onLadder) {
             vy = k8 ? 0.20f : (crouching ? 0f : -0.10f);
             if (!collides(px, py + vy, pz)) py += vy;
+            else { if (vy < 0) onGround = true; vy = 0; }
+        } else if (inCobweb) {
+            if (k8) vy = 0.12f;
+            else vy -= 0.015f;
+            if (vy < -0.05f) vy = -0.05f;
+            if (!collides(px, py + vy, pz)) { py += vy; onGround = false; }
             else { if (vy < 0) onGround = true; vy = 0; }
         } else if (inWater) {
             if (k8) vy = 0.22f;
@@ -816,6 +969,16 @@ public class GameCanvas extends Canvas implements Runnable {
         int[] touchedPortal = findTouchedPortalBlock();
         if (touchedPortal != null) {
             if (!portalCooldown) {
+                int pType = touchedPortal[3];
+                if (pType == 69) {
+                    // Моментальная телепортация через блок портала в Энд
+                    switchEndDimension();
+                    return;
+                }
+                if (activePortalType != pType) {
+                    portalTicks = 0;
+                    activePortalType = pType;
+                }
                 portalTicks++;
                 if (portalTicks >= 100) {
                     switchDimension(touchedPortal[0], touchedPortal[1], touchedPortal[2]);
@@ -826,7 +989,12 @@ public class GameCanvas extends Canvas implements Runnable {
             portalCooldown = false;
             if (portalTicks > 0) {
                 portalTicks -= 4;
-                if (portalTicks < 0) portalTicks = 0;
+                if (portalTicks <= 0) {
+                    portalTicks = 0;
+                    activePortalType = 0;
+                }
+            } else {
+                activePortalType = 0;
             }
         }
 
@@ -844,7 +1012,7 @@ public class GameCanvas extends Canvas implements Runnable {
 
         if (k1 && hitX != -1) {
             byte targetBlk = getBlock(hitX, hitY, hitZ);
-            if (targetBlk == 29 && !isCreative) { breakTicks = 0; return; }
+            if ((targetBlk == 29 || targetBlk == 67 || targetBlk == 68 || targetBlk == 69) && !isCreative) { breakTicks = 0; return; }
             if (hitX != targetX || hitY != targetY || hitZ != targetZ) {
                 targetX = hitX; targetY = hitY; targetZ = hitZ;
                 breakTicks = 0;
@@ -877,6 +1045,59 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
 
+    private void handleMobKilled(Mob m) {
+        if (m.type == Mob.TYPE_CHICKEN) {
+            drops.addElement(new DroppedItem(133, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(109, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
+        } else if (m.type == Mob.TYPE_PIG) {
+            drops.addElement(new DroppedItem(117, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+        } else if (m.type == Mob.TYPE_ZOMBIE) {
+            drops.addElement(new DroppedItem(139, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Гнилая плоть
+        } else if (m.type == Mob.TYPE_SKELETON) {
+            drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
+        } else if (m.type == Mob.TYPE_MAGMA) {
+            drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
+        } else if (m.type == Mob.TYPE_ENDERMAN) {
+            drops.addElement(new DroppedItem(176, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Жемчуг Края
+        } else if (m.type == Mob.TYPE_SPIDER) {
+            drops.addElement(new DroppedItem(162, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Нить
+        } else if (m.type == Mob.TYPE_DRAGON) {
+            if (inEnd) {
+                endDragonDefeated = true;
+                setEndReturnPortalLit(true);
+            }
+            ScreenMessage.show(ScreenMessage.MSG_DRAGON_DEFEATED);
+        }
+    }
+
+    private void teleportEnderman(Mob m) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            float tx = m.x + (rnd.nextFloat() - 0.5f) * 10.0f;
+            float tz = m.z + (rnd.nextFloat() - 0.5f) * 10.0f;
+            if (tx < 1.5f) tx = 1.5f;
+            if (tx > WorldGen.W - 1.5f) tx = WorldGen.W - 1.5f;
+            if (tz < 1.5f) tz = 1.5f;
+            if (tz > WorldGen.D - 1.5f) tz = WorldGen.D - 1.5f;
+            int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
+            int baseY = (int) Math.floor(m.y);
+            for (int dy = -2; dy <= 3; dy++) {
+                int by = baseY + dy;
+                if (by < 1 || by >= WorldGen.H - 3) continue;
+                byte under = getBlock(bx, by - 1, bz);
+                if (!isPassableBlock(under) &&
+                    isPassableBlock(getBlock(bx, by, bz)) &&
+                    isPassableBlock(getBlock(bx, by + 1, bz)) &&
+                    isPassableBlock(getBlock(bx, by + 2, bz)) &&
+                    getBlock(bx, by, bz) != 18) {
+                    m.x = tx; m.y = by + 0.05f; m.z = tz;
+                    m.vy = 0f; m.onGround = true;
+                    return;
+                }
+            }
+        }
+    }
+
     private boolean tryHitMob() {
         float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
         float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
@@ -887,30 +1108,28 @@ public class GameCanvas extends Canvas implements Runnable {
             rx += vx * 0.1f; ry += vyDir * 0.1f; rz += vz * 0.1f;
             for (int i = mobs.size() - 1; i >= 0; i--) {
                 Mob m = (Mob) mobs.elementAt(i);
-                float hw = m.width * 0.6f;
+                float hw = (m.type == Mob.TYPE_DRAGON || m.type == Mob.TYPE_SPIDER)
+                    ? Math.max(m.width, m.depth) * 0.55f : m.width * 0.6f;
+                float yLo = (m.type == Mob.TYPE_DRAGON) ? (m.y - 0.35f) : m.y;
+                float yHi = (m.type == Mob.TYPE_DRAGON) ? (m.y + m.height + 0.45f) : (m.y + m.height);
                 if (Math.abs(rx - m.x) <= hw && Math.abs(rz - m.z) <= hw &&
-                    ry >= m.y && ry <= m.y + m.height) {
+                    ry >= yLo && ry <= yHi) {
+                    if (m.type == Mob.TYPE_CRYSTAL) {
+                        // Кристалл: 1 HP, не взрывается, не отталкивает и не наносит урон
+                        mobs.removeElementAt(i);
+                        return true;
+                    }
                     m.hp -= getSwordDamage();
                     m.hurtTicks = 5;
                     m.panicTicks = 50;
-                    m.vy = 0.25f;
+                    if (m.type != Mob.TYPE_DRAGON) m.vy = 0.25f;
                     m.targetX = m.x + sinY * 6f;
                     m.targetZ = m.z + cosY * 6f;
                     if (m.hp <= 0) {
-                        if (m.type == Mob.TYPE_CHICKEN) {
-                            drops.addElement(new DroppedItem(133, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(109, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
-                        } else if (m.type == Mob.TYPE_PIG) {
-                            drops.addElement(new DroppedItem(117, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                        } else if (m.type == Mob.TYPE_ZOMBIE) {
-                            drops.addElement(new DroppedItem(139, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Гнилая плоть
-                        } else if (m.type == Mob.TYPE_SKELETON) {
-                            drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
-                        } else if (m.type == Mob.TYPE_MAGMA) {
-                            drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
-                        }
+                        handleMobKilled(m);
                         mobs.removeElementAt(i);
+                    } else if (m.type == Mob.TYPE_ENDERMAN) {
+                        teleportEnderman(m);
                     }
                     return true;
                 }
@@ -964,13 +1183,166 @@ public class GameCanvas extends Canvas implements Runnable {
             if (m.attackCooldown > 0) m.attackCooldown--;
             if (m.jumpCooldown > 0 && m.onGround) m.jumpCooldown--;
             if (m.flyTicks > 0) m.flyTicks--;
+            if (m.webCooldown > 0) m.webCooldown--;
+
+            if (m.type == Mob.TYPE_CRYSTAL) {
+                // Эндер кристалл стоит на блоке и крутится
+                m.yaw += 0.08f;
+                if (m.yaw > 6.2832f) m.yaw -= 6.2832f;
+                continue;
+            }
 
             boolean isBlaze = (m.type == Mob.TYPE_BLAZE);
             boolean isMagma = (m.type == Mob.TYPE_MAGMA);
+            boolean isEnderman = (m.type == Mob.TYPE_ENDERMAN);
+            boolean isSpider = (m.type == Mob.TYPE_SPIDER);
+            boolean isDragon = (m.type == Mob.TYPE_DRAGON);
             boolean blazeRetreating = false;
             boolean blazeClimb = false;
             boolean blazeLockYaw = false;
             boolean magmaAggro = false;
+            boolean endermanAggro = false;
+            boolean spiderClimb = false;
+
+            if (isDragon) {
+                long nowMs = System.currentTimeMillis();
+                int crystalCount = countEndCrystals();
+                if (crystalCount > 0 && m.hp > 0) {
+                    if (lastDragonHealTime == 0L || nowMs - lastDragonHealTime > 2500L) {
+                        lastDragonHealTime = nowMs;
+                    } else if (nowMs - lastDragonHealTime >= 1000L) {
+                        lastDragonHealTime = nowMs;
+                        if (m.hp < Mob.DRAGON_MAX_HP) {
+                            m.hp += 2;
+                            if (m.hp > Mob.DRAGON_MAX_HP) m.hp = Mob.DRAGON_MAX_HP;
+                        }
+                    }
+                } else {
+                    lastDragonHealTime = nowMs;
+                }
+
+                float centerX = inEnd ? (EndGen.islandCenterX + 0.5f) : (W * 0.5f);
+                float centerZ = inEnd ? (EndGen.islandCenterZ + 0.5f) : (D * 0.5f);
+                float perchY = inEnd ? (EndGen.SURFACE_Y + 1.15f) : Math.max(4.0f, findGroundY((int) Math.floor(centerX), (int) Math.floor(centerZ)));
+                float orbitR = Math.min(11.0f, Math.max(6.0f, Math.min(W, D) * 0.25f));
+                float cruiseY = Math.min(WorldGen.H - 4.0f, perchY + 8.0f);
+
+                m.dragonTimer--;
+                if (m.dragonState == 0) {
+                    // Полёт кругами над островом
+                    m.dragonAngle += 0.024f;
+                    if (m.dragonAngle > 6.2832f) m.dragonAngle -= 6.2832f;
+                    float dynR = orbitR + (float) Math.sin(worldTime * 0.05f) * 1.8f;
+                    m.targetX = Math.max(2.5f, Math.min(W - 2.5f, centerX + (float) Math.cos(m.dragonAngle) * dynR));
+                    m.targetZ = Math.max(2.5f, Math.min(D - 2.5f, centerZ + (float) Math.sin(m.dragonAngle) * dynR));
+                    float ddx = m.targetX - m.x, ddz = m.targetZ - m.z;
+                    float dDist = (float) Math.sqrt(Math.max(0.01f, ddx * ddx + ddz * ddz));
+                    float dSpd = 0.24f;
+                    m.x = Math.max(2.0f, Math.min(W - 2.0f, m.x + (ddx / dDist) * dSpd));
+                    m.z = Math.max(2.0f, Math.min(D - 2.0f, m.z + (ddz / dDist) * dSpd));
+                    m.yaw = fastAtan2(ddx, ddz);
+
+                    float targetY = Math.min(WorldGen.H - 3.5f, Math.max(perchY + 4.0f, cruiseY + (float) Math.sin(m.dragonAngle * 2.0f) * 2.0f));
+                    if (m.y < targetY - 0.12f) m.y += 0.12f;
+                    else if (m.y > targetY + 0.12f) m.y -= 0.12f;
+
+                    if (m.dragonTimer <= 0) {
+                        m.dragonState = 1;
+                        m.dragonTimer = 200;
+                    }
+                } else if (m.dragonState == 1) {
+                    // Подлёт и посадка на центр острова
+                    float ddx = centerX - m.x, ddz = centerZ - m.z;
+                    float dDistSq = ddx * ddx + ddz * ddz;
+                    float dDist = (float) Math.sqrt(Math.max(0.01f, dDistSq));
+                    if (dDist > 0.35f) {
+                        float dSpd = 0.22f;
+                        if (dSpd > dDist) dSpd = dDist;
+                        m.x += (ddx / dDist) * dSpd;
+                        m.z += (ddz / dDist) * dSpd;
+                        m.yaw = fastAtan2(ddx, ddz);
+                    }
+                    if (m.y > perchY + 0.16f) m.y -= 0.16f;
+                    else if (m.y < perchY - 0.16f) m.y += 0.16f;
+                    else m.y = perchY;
+
+                    if ((dDistSq < 1.2f && Math.abs(m.y - perchY) < 0.35f) || m.dragonTimer <= 0) {
+                        m.x = centerX;
+                        m.y = perchY;
+                        m.z = centerZ;
+                        m.dragonState = 2;
+                        m.dragonTimer = 110 + rnd.nextInt(50);
+                    }
+                } else if (m.dragonState == 2) {
+                    // Сидит на центре острова
+                    m.x = centerX;
+                    m.z = centerZ;
+                    m.y = perchY + (float) Math.sin(worldTime * 0.15f) * 0.06f;
+                    m.yaw = fastAtan2(px - m.x, pz - m.z);
+                    if (m.dragonTimer <= 0) {
+                        m.dragonState = 3;
+                        m.dragonTimer = 55;
+                    }
+                } else {
+                    // Взлёт обратно над островом
+                    float tx = centerX + (float) Math.cos(m.dragonAngle) * orbitR;
+                    float tz = centerZ + (float) Math.sin(m.dragonAngle) * orbitR;
+                    float ddx = tx - m.x, ddz = tz - m.z;
+                    float dDist = (float) Math.sqrt(Math.max(0.01f, ddx * ddx + ddz * ddz));
+                    float dSpd = 0.18f;
+                    m.x = Math.max(2.0f, Math.min(W - 2.0f, m.x + (ddx / dDist) * dSpd));
+                    m.z = Math.max(2.0f, Math.min(D - 2.0f, m.z + (ddz / dDist) * dSpd));
+                    m.yaw = fastAtan2(ddx, ddz);
+                    if (m.y < cruiseY - 0.15f) m.y += 0.16f;
+                    if (m.y >= cruiseY - 0.8f || m.dragonTimer <= 0) {
+                        m.dragonState = 0;
+                        m.dragonTimer = 220 + rnd.nextInt(120);
+                    }
+                }
+
+                if (!isCreative && m.attackCooldown == 0) {
+                    float toPx = px - m.x, toPz = pz - m.z;
+                    float hitDistSq = (m.dragonState == 2) ? 3.2f : 5.2f;
+                    if (toPx * toPx + toPz * toPz < hitDistSq && Math.abs(py - m.y) < 2.2f) {
+                        damagePlayer(6);
+                        m.attackCooldown = (m.dragonState == 2) ? 48 : 38;
+                    }
+                }
+                continue;
+            }
+
+            if (isEnderman) {
+                byte eFeet = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.2f), (int) Math.floor(m.z));
+                if (eFeet == 18 && burnTick) {
+                    m.hp -= 1;
+                    m.hurtTicks = 4;
+                    if (m.hp <= 0) { handleMobKilled(m); mobs.removeElementAt(i); i--; continue; }
+                    teleportEnderman(m);
+                }
+                if (!isCreative) {
+                    float toPx = px - m.x, toPz = pz - m.z;
+                    float dSq = toPx * toPx + toPz * toPz;
+                    boolean stared = false;
+                    if (dSq > 1.0f && dSq <= 49f) {
+                        float dist = (float) Math.sqrt(dSq);
+                        float lookX = (float) Math.sin(yaw), lookZ = (float) Math.cos(yaw);
+                        float dot = ((-toPx) / dist) * lookX + ((-toPz) / dist) * lookZ;
+                        if (dot > 0.94f && Math.abs((py + getEyeHeight()) - (m.y + 2.0f)) < 1.8f) stared = true;
+                    }
+                    if (m.panicTicks > 0 || stared) {
+                        endermanAggro = true;
+                        m.targetX = px;
+                        m.targetZ = pz;
+                        m.waitTicks = 0;
+                        if (dSq < 2.6f && Math.abs(py - m.y) < 2.0f && m.attackCooldown == 0) {
+                            damagePlayer(5);
+                            m.attackCooldown = 25;
+                        } else if (dSq > 36f && rnd.nextInt(40) == 0) {
+                            teleportEnderman(m);
+                        }
+                    }
+                }
+            }
 
             if (m.isHostile()) {
                 if (isDay && (m.type == Mob.TYPE_ZOMBIE || m.type == Mob.TYPE_SKELETON)) {
@@ -1014,6 +1386,16 @@ public class GameCanvas extends Canvas implements Runnable {
                             m.waitTicks = 0;
                             if (dSq < 1.3f && Math.abs(py - m.y) < 1.5f && m.attackCooldown == 0) {
                                 damagePlayer(4);
+                                m.attackCooldown = 25;
+                            }
+                        }
+                    } else if (isSpider) {
+                        if (dSq <= 49f) {
+                            m.targetX = px;
+                            m.targetZ = pz;
+                            m.waitTicks = 0;
+                            if (dSq < 2.8f && Math.abs(py - m.y) < 1.5f && m.attackCooldown == 0) {
+                                damagePlayer(2);
                                 m.attackCooldown = 25;
                             }
                         }
@@ -1109,6 +1491,8 @@ public class GameCanvas extends Canvas implements Runnable {
             float pdx = m.x - px, pdz = m.z - pz;
             if (pdx * pdx + pdz * pdz > activeDistSq) continue;
 
+            boolean mobInWeb = (!isSpider) && (getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.2f), (int) Math.floor(m.z)) == 66);
+
             if (isMagma) {
                 if (m.waitTicks > 0 && m.panicTicks <= 0 && !magmaAggro && m.onGround) {
                     m.waitTicks--;
@@ -1130,6 +1514,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         }
                         if (!m.onGround) {
                             float spd = (m.panicTicks > 0) ? 0.16f : (magmaAggro ? 0.12f : 0.10f);
+                            if (mobInWeb) spd *= 0.28f;
                             if (spd > dist) spd = dist;
                             float mx = (dx / dist) * spd;
                             float mz = (dz / dist) * spd;
@@ -1141,7 +1526,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         }
                     }
                 }
-            } else if (m.waitTicks > 0 && m.panicTicks <= 0) {
+            } else if (m.waitTicks > 0 && m.panicTicks <= 0 && !endermanAggro) {
                 m.waitTicks--;
             } else {
                 float dx = m.targetX - m.x, dz = m.targetZ - m.z;
@@ -1154,17 +1539,18 @@ public class GameCanvas extends Canvas implements Runnable {
                     m.targetZ = Math.max(2f, Math.min(WorldGen.D - 2f, m.z + (float) Math.cos(ang) * r));
                 } else {
                     float dist = (float) Math.sqrt(distSq);
-                    float spd = (m.panicTicks > 0) ? 0.14f : (m.isHostile() ? 0.09f : 0.06f);
+                    float spd = endermanAggro ? 0.16f : (m.panicTicks > 0 ? 0.14f : (isSpider ? 0.12f : (m.isHostile() ? 0.09f : 0.06f)));
+                    if (mobInWeb) spd *= 0.28f;
                     float mx = (dx / dist) * spd;
                     float mz = (dz / dist) * spd;
                     if (!blazeLockYaw) m.yaw = fastAtan2(dx, dz);
 
-                    float hw = m.width * 0.45f;
+                    float hw = isSpider ? Math.min(m.width * 0.35f, 0.48f) : (m.width * 0.45f);
                     byte bx = getBlock((int) Math.floor(m.x + mx + (mx > 0 ? hw : -hw)), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z));
                     byte bz = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.1f), (int) Math.floor(m.z + mz + (mz > 0 ? hw : -hw)));
                     boolean blockedX = !isPassableBlock(bx);
                     boolean blockedZ = !isPassableBlock(bz);
-                    if (isBlaze) {
+                    if (isBlaze || isEnderman) {
                         byte bxTop = getBlock((int) Math.floor(m.x + mx + (mx > 0 ? hw : -hw)), (int) Math.floor(m.y + 1.1f), (int) Math.floor(m.z));
                         byte bzTop = getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 1.1f), (int) Math.floor(m.z + mz + (mz > 0 ? hw : -hw)));
                         if (!isPassableBlock(bxTop)) blockedX = true;
@@ -1178,10 +1564,29 @@ public class GameCanvas extends Canvas implements Runnable {
                             m.isFlying = true;
                             m.flyTicks = 50;
                             blazeClimb = true;
+                        } else if (isSpider) {
+                            // Паук умеет лазать по стенам
+                            if (m.y < WorldGen.H - 2) {
+                                m.vy = 0.22f;
+                                m.onGround = false;
+                                spiderClimb = true;
+                            }
                         } else if (m.onGround) {
                             m.vy = 0.36f;
                             m.onGround = false;
                         }
+                    }
+                }
+            }
+
+            if (isSpider && m.webCooldown <= 0 && rnd.nextInt(180) == 0) {
+                int wbx = (int) Math.floor(m.x);
+                int wby = (int) Math.floor(m.y + 0.1f);
+                int wbz = (int) Math.floor(m.z);
+                if (wbx >= 1 && wbx < W - 1 && wby >= 1 && wby < WorldGen.H - 1 && wbz >= 1 && wbz < D - 1) {
+                    if (getBlock(wbx, wby, wbz) == 0) {
+                        setBlock(wbx, wby, wbz, (byte) 66);
+                        m.webCooldown = 220;
                     }
                 }
             }
@@ -1213,13 +1618,14 @@ public class GameCanvas extends Canvas implements Runnable {
                     m.vy -= 0.025f;
                     if (m.vy < -0.22f) m.vy = -0.22f;
                 }
-            } else {
+            } else if (!spiderClimb) {
                 m.vy -= 0.05f;
-                if (m.vy < -0.6f) m.vy = -0.6f;
+                if (mobInWeb && m.vy < -0.06f) m.vy = -0.06f;
+                else if (m.vy < -0.6f) m.vy = -0.6f;
             }
 
             float nextY = m.y + m.vy;
-            if (isBlaze && m.vy > 0f) {
+            if ((isBlaze || spiderClimb) && m.vy > 0f) {
                 byte above = getBlock((int) Math.floor(m.x), (int) Math.floor(nextY + m.height), (int) Math.floor(m.z));
                 if (isPassableBlock(above)) {
                     m.y = nextY;
@@ -1250,7 +1656,7 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
     private boolean isPassableBlock(byte b) {
-        return b == 0 || b == 18 || b == 32 || (b >= 40 && b <= 44) || b == 46 || b == 47 || b == 50 || b == 51 || b == 52;
+        return b == 0 || b == 18 || b == 32 || (b >= 40 && b <= 44) || b == 46 || b == 47 || b == 50 || b == 51 || b == 52 || b == 66 || b == 69;
     }
 
     private float fastAtan2(float y, float x) {
@@ -1268,7 +1674,7 @@ public class GameCanvas extends Canvas implements Runnable {
 
         private int getItemDropForBlock(byte b) {
         if (b == 1 || b == 25 || b == 26) return 2; // Трава / пашня -> Земля
-        if (b == 5 || b == 7 || b == 44 || b == 45 || b == 51) return 0; // Листва, огонь, стекло, портал без дропа
+        if (b == 5 || b == 7 || b == 44 || b == 45 || b == 51 || b == 67 || b == 68 || b == 69) return 0; // Листва, огонь, стекло, порталы и рамки без дропа
         if (b == 49 || b == 52) return 49;
         if (b == 46) return (rnd.nextInt(3) == 0) ? 151 : 0; // Высокая трава -> Семена (шанс 33%)
         if (b >= 40 && b <= 42) return 151; // Незрелая пшеница -> Семена
@@ -1304,6 +1710,7 @@ public class GameCanvas extends Canvas implements Runnable {
         if (b == 57) return (hasStonePick || hasIronPick || hasDiamPick) ? 57 : 0;
         if (b == 58) return (hasStonePick || hasIronPick || hasDiamPick) ? 58 : 0;
         if (b == 64) return 0; // Спавнер без дропа
+        if (b == 66) return 162; // Паутина -> Нить
         
 
         return b;
@@ -1356,27 +1763,29 @@ public class GameCanvas extends Canvas implements Runnable {
             } else {
                 for (int j = mobs.size() - 1; j >= 0; j--) {
                     Mob m = (Mob) mobs.elementAt(j);
-                    float hw = m.width * 0.6f;
+                    float hw = (m.type == Mob.TYPE_DRAGON || m.type == Mob.TYPE_SPIDER)
+                        ? Math.max(m.width, m.depth) * 0.55f : m.width * 0.6f;
+                    float yLo = (m.type == Mob.TYPE_DRAGON) ? (m.y - 0.35f) : m.y;
+                    float yHi = (m.type == Mob.TYPE_DRAGON) ? (m.y + m.height + 0.45f) : (m.y + m.height);
                     if (Math.abs(a.x - m.x) <= hw && Math.abs(a.z - m.z) <= hw &&
-                        a.y >= m.y && a.y <= m.y + m.height) {
+                        a.y >= yLo && a.y <= yHi) {
+                        if (m.type == Mob.TYPE_ENDERMAN) {
+                            // Эндермен уворачивается от стрел телепортацией
+                            teleportEnderman(m);
+                            arrows.removeElementAt(i);
+                            break;
+                        }
+                        if (m.type == Mob.TYPE_CRYSTAL) {
+                            mobs.removeElementAt(j);
+                            arrows.removeElementAt(i);
+                            break;
+                        }
                         m.hp -= 6;
                         m.hurtTicks = 5;
                         m.panicTicks = 50;
-                        m.vy = 0.22f;
+                        if (m.type != Mob.TYPE_DRAGON) m.vy = 0.22f;
                         if (m.hp <= 0) {
-                            if (m.type == Mob.TYPE_CHICKEN) {
-                                drops.addElement(new DroppedItem(133, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                                if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(109, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
-                            } else if (m.type == Mob.TYPE_PIG) {
-                                drops.addElement(new DroppedItem(117, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                            } else if (m.type == Mob.TYPE_ZOMBIE) {
-                                drops.addElement(new DroppedItem(139, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                            } else if (m.type == Mob.TYPE_SKELETON) {
-                                drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-                                if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
-                            } else if (m.type == Mob.TYPE_MAGMA) {
-                                drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
-                            }
+                            handleMobKilled(m);
                             mobs.removeElementAt(j);
                         }
                         arrows.removeElementAt(i);
@@ -1465,8 +1874,12 @@ public class GameCanvas extends Canvas implements Runnable {
         if (!portalUpdating) {
             if (id == 44) {
                 tryLightPortal(x, y, z);
+            } else if (id == 68) {
+                tryLightEndPortal(x, y, z);
             } else if ((oldId == 30 && id != 30) || (oldId == 51 && id == 0)) {
                 extinguishAdjacentPortals(x, y, z);
+            } else if ((oldId == 68 && id != 68) || (oldId == 67 && id != 67 && id != 68)) {
+                extinguishAdjacentEndPortals(x, y, z);
             }
         }
     }
@@ -1608,8 +2021,81 @@ public class GameCanvas extends Canvas implements Runnable {
         portalUpdating = false;
     }
 
+    private boolean isEndPortalRingComplete(int ox, int fy, int oz) {
+        if (ox < 0 || oz < 0 || ox + 4 >= WorldGen.W || oz + 4 >= WorldGen.D) return false;
+        for (int i = 1; i <= 3; i++) {
+            if (getBlock(ox + i, fy, oz) != 68) return false;
+            if (getBlock(ox + i, fy, oz + 4) != 68) return false;
+            if (getBlock(ox, fy, oz + i) != 68) return false;
+            if (getBlock(ox + 4, fy, oz + i) != 68) return false;
+        }
+        return true;
+    }
+
+    private boolean tryLightEndPortal(int fx, int fy, int fz) {
+        if (fy < 0 || fy >= WorldGen.H) return false;
+        for (int ox = fx - 4; ox <= fx; ox++) {
+            for (int oz = fz - 4; oz <= fz; oz++) {
+                boolean onEdge =
+                    ((fz == oz || fz == oz + 4) && fx >= ox + 1 && fx <= ox + 3) ||
+                    ((fx == ox || fx == ox + 4) && fz >= oz + 1 && fz <= oz + 3);
+                if (!onEdge) continue;
+                if (!isEndPortalRingComplete(ox, fy, oz)) continue;
+
+                portalUpdating = true;
+                for (int dz = 1; dz <= 3; dz++) {
+                    for (int dx = 1; dx <= 3; dx++) {
+                        setBlock(ox + dx, fy, oz + dz, (byte) 69);
+                    }
+                }
+                portalUpdating = false;
+                ScreenMessage.show(ScreenMessage.MSG_END_PORTAL_LIT);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void extinguishAdjacentEndPortals(int x, int y, int z) {
+        int[][] dirs = {{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}};
+        boolean hasPortalNeighbor = false;
+        for (int d = 0; d < 4; d++) {
+            if (getBlock(x + dirs[d][0], y, z + dirs[d][2]) == 69) {
+                hasPortalNeighbor = true;
+                break;
+            }
+        }
+        if (!hasPortalNeighbor) return;
+
+        int[] qx = new int[16];
+        int[] qz = new int[16];
+        int head = 0, tail = 0;
+        portalUpdating = true;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + dirs[d][0], nz = z + dirs[d][2];
+            if (getBlock(nx, y, nz) == 69 && tail < 16) {
+                setBlock(nx, y, nz, (byte) 0);
+                qx[tail] = nx; qz[tail] = nz;
+                tail++;
+            }
+        }
+        while (head < tail) {
+            int cx = qx[head], cz = qz[head];
+            head++;
+            for (int d = 0; d < 4; d++) {
+                int nx = cx + dirs[d][0], nz = cz + dirs[d][2];
+                if (getBlock(nx, y, nz) == 69 && tail < 16) {
+                    setBlock(nx, y, nz, (byte) 0);
+                    qx[tail] = nx; qz[tail] = nz;
+                    tail++;
+                }
+            }
+        }
+        portalUpdating = false;
+    }
+
     private int[] findTouchedPortalBlock() {
-        int y0 = (int) Math.floor(py + 0.1f);
+        int y0 = (int) Math.floor(py + 0.05f);
         int y1 = (int) Math.floor(py + getPlayerHeight() - 0.1f);
         float r = 0.28f;
         int x0 = (int) Math.floor(px - r), x1 = (int) Math.floor(px + r);
@@ -1617,8 +2103,9 @@ public class GameCanvas extends Canvas implements Runnable {
         for (int yy = y0; yy <= y1; yy++) {
             for (int zz = z0; zz <= z1; zz++) {
                 for (int xx = x0; xx <= x1; xx++) {
-                    if (getBlock(xx, yy, zz) == 51) {
-                        return new int[]{xx, yy, zz};
+                    byte b = getBlock(xx, yy, zz);
+                    if (b == 51 || b == 69) {
+                        return new int[]{xx, yy, zz, b};
                     }
                 }
             }
@@ -1733,6 +2220,13 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private void switchDimension(int tx, int ty, int tz) {
+        if (inEnd) {
+            endBlocks = blocks;
+            inEnd = false;
+            WorldGen.setSize(overworldSize);
+            if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
+            blocks = overworldBlocks;
+        }
         int[] frame = findPortalFrame(tx, ty, tz);
         int minX = frame[0], minY = frame[1], minZ = frame[2];
         boolean axisX = (frame[3] == 1);
@@ -1741,9 +2235,10 @@ public class GameCanvas extends Canvas implements Runnable {
         if (!inNether) {
             overworldBlocks = blocks;
             inNether = true;
+            WorldGen.setSize(overworldSize);
             boolean freshlyGenerated = false;
             if (netherBlocks == null) {
-                netherBlocks = NetherGen.generate(WorldGen.W, minX, minY, minZ, axisX, pw, ph);
+                netherBlocks = NetherGen.generate(overworldSize, minX, minY, minZ, axisX, pw, ph);
                 netherChests.clear();
                 if (NetherGen.fortressChestX != -1) {
                     netherChestX = NetherGen.fortressChestX;
@@ -1770,7 +2265,8 @@ public class GameCanvas extends Canvas implements Runnable {
         } else {
             netherBlocks = blocks;
             inNether = false;
-            if (overworldBlocks == null) overworldBlocks = WorldGen.generate(WorldGen.W, 0, null);
+            WorldGen.setSize(overworldSize);
+            if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
             blocks = overworldBlocks;
             drops = overworldDrops;
             mobs = overworldMobs;
@@ -1791,6 +2287,237 @@ public class GameCanvas extends Canvas implements Runnable {
         py = minY + 0.05f;
         vy = 0f;
         portalTicks = 0;
+        activePortalType = 0;
+        portalCooldown = true;
+        breakTicks = 0;
+        targetX = -1;
+        burnTicks = 0;
+    }
+
+    private boolean trySpawnEndermanNear(float minDist, float maxDist, boolean isNether) {
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            float ang = rnd.nextFloat() * 6.2832f;
+            float dist = minDist + rnd.nextFloat() * Math.max(0.5f, maxDist - minDist);
+            int mx = (int) Math.floor(px + (float) Math.sin(ang) * dist);
+            int mz = (int) Math.floor(pz + (float) Math.cos(ang) * dist);
+            if (mx < 1 || mx >= W - 1 || mz < 1 || mz >= D - 1) continue;
+
+            int yStart = isNether ? 30 : Math.min(H - 4, EndGen.SURFACE_Y + 3);
+            int yEnd = isNether ? 8 : Math.max(2, EndGen.SURFACE_Y - 3);
+            for (int y = yStart; y >= yEnd; y--) {
+                byte ground = getBlock(mx, y - 1, mz);
+                if (ground == 0 || ground == 18 || ground == 32 || ground == 44 || ground == 51 || ground == 69) continue;
+                if (isPassableBlock(ground)) continue;
+                if (!isNether && ground != 63) continue;
+                byte b0 = getBlock(mx, y, mz);
+                byte b1 = getBlock(mx, y + 1, mz);
+                byte b2 = getBlock(mx, y + 2, mz);
+                if (b0 == 0 && b1 == 0 && b2 == 0) {
+                    mobs.addElement(new Mob(Mob.TYPE_ENDERMAN, mx + 0.5f, y + 0.05f, mz + 0.5f));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void spawnEndCrystalsFromTowers() {
+        for (int i = 0; i < EndGen.towerCount; i++) {
+            float cx = EndGen.towerX[i] + 0.5f;
+            float cy = EndGen.towerY[i] + 1.0f;
+            float cz = EndGen.towerZ[i] + 0.5f;
+            mobs.addElement(new Mob(Mob.TYPE_CRYSTAL, cx, cy, cz));
+        }
+    }
+
+    private int countEndCrystals() {
+        int cnt = 0;
+        for (int i = 0; i < mobs.size(); i++) {
+            Mob m = (Mob) mobs.elementAt(i);
+            if (m.type == Mob.TYPE_CRYSTAL) cnt++;
+        }
+        return cnt;
+    }
+
+    private Mob findActiveDragon() {
+        for (int i = 0; i < mobs.size(); i++) {
+            Mob m = (Mob) mobs.elementAt(i);
+            if (m.type == Mob.TYPE_DRAGON) return m;
+        }
+        return null;
+    }
+
+    private void spawnEnderDragon() {
+        if (findActiveDragon() != null) return;
+        float dx = EndGen.islandCenterX + 0.5f;
+        float dy = Math.min(WorldGen.H - 4.0f, EndGen.SURFACE_Y + 9.0f);
+        float dz = Math.max(3.0f, EndGen.islandCenterZ + 0.5f - 8.0f);
+        Mob dragon = new Mob(Mob.TYPE_DRAGON, dx, dy, dz);
+        dragon.dragonState = 0;
+        dragon.dragonTimer = 240 + rnd.nextInt(100);
+        dragon.dragonAngle = rnd.nextFloat() * 6.2832f;
+        mobs.addElement(dragon);
+        lastDragonHealTime = System.currentTimeMillis();
+    }
+
+    private void setEndReturnPortalLit(boolean lit) {
+        if (blocks == null) return;
+        int cx = EndGen.returnPortalX;
+        int cy = EndGen.returnPortalY;
+        int cz = EndGen.returnPortalZ;
+        if (cx <= 0 || cz <= 0 || cx >= WorldGen.W - 1 || cz >= WorldGen.D - 1) {
+            cx = WorldGen.W / 2;
+            cy = EndGen.SURFACE_Y;
+            cz = WorldGen.D / 2;
+            EndGen.returnPortalX = cx;
+            EndGen.returnPortalY = cy;
+            EndGen.returnPortalZ = cz;
+        }
+        byte innerId = lit ? (byte) 69 : (byte) 0;
+        portalUpdating = true;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                setBlock(cx + dx, cy, cz + dz, innerId);
+            }
+        }
+        portalUpdating = false;
+        EndGen.setReturnPortalLit(blocks, WorldGen.W, lit);
+    }
+
+    private void spawnInitialEndermen() {
+        int W = WorldGen.W, D = WorldGen.D;
+        int target = Math.min(6, Math.max(2, maxEntities / 3));
+        int spawned = 0;
+        for (int attempt = 0; attempt < 32 && spawned < target; attempt++) {
+            float ang = rnd.nextFloat() * 6.2832f;
+            float dist = 5f + rnd.nextFloat() * 9f;
+            int mx = (int) Math.floor(EndGen.islandCenterX + (float) Math.sin(ang) * dist);
+            int mz = (int) Math.floor(EndGen.islandCenterZ + (float) Math.cos(ang) * dist);
+            if (mx < 2 || mx >= W - 2 || mz < 2 || mz >= D - 2) continue;
+            for (int y = EndGen.SURFACE_Y + 3; y >= EndGen.SURFACE_Y - 2; y--) {
+                if (getBlock(mx, y - 1, mz) == 63 &&
+                    getBlock(mx, y, mz) == 0 &&
+                    getBlock(mx, y + 1, mz) == 0 &&
+                    getBlock(mx, y + 2, mz) == 0) {
+                    mobs.addElement(new Mob(Mob.TYPE_ENDERMAN, mx + 0.5f, y + 0.05f, mz + 0.5f));
+                    spawned++;
+                    break;
+                }
+            }
+        }
+    }
+
+    private void switchEndDimension() {
+        if (!inEnd) {
+            endReturnFromNether = inNether;
+            endReturnX = px;
+            endReturnY = py;
+            endReturnZ = pz;
+            if (inNether) {
+                netherBlocks = blocks;
+                inNether = false;
+            } else {
+                overworldBlocks = blocks;
+            }
+
+            inEnd = true;
+            if (endBlocks == null) {
+                endSize = EndGen.getEndSize(overworldSize);
+                endBlocks = EndGen.generate(endSize);
+                endMobs.removeAllElements();
+                endDrops.removeAllElements();
+                endArrows.removeAllElements();
+                endSpawners.removeAllElements();
+                endChests.clear();
+                endNeedsCrystalScan = false;
+                blocks = endBlocks;
+                drops = endDrops;
+                mobs = endMobs;
+                arrows = endArrows;
+                spawners = endSpawners;
+                chestStorage = endChests;
+                spawnEndCrystalsFromTowers();
+                spawnInitialEndermen();
+                if (!endDragonDefeated) {
+                    setEndReturnPortalLit(false);
+                    spawnEnderDragon();
+                }
+            } else {
+                WorldGen.setSize(endSize);
+                blocks = endBlocks;
+                drops = endDrops;
+                mobs = endMobs;
+                arrows = endArrows;
+                spawners = endSpawners;
+                chestStorage = endChests;
+                if (endNeedsCrystalScan) {
+                    EndGen.scanTowers(endBlocks, endSize);
+                    if (endMobs.size() == 0) {
+                        spawnEndCrystalsFromTowers();
+                        spawnInitialEndermen();
+                    }
+                    endNeedsCrystalScan = false;
+                }
+                if (!endDragonDefeated) {
+                    setEndReturnPortalLit(false);
+                    if (findActiveDragon() == null) spawnEnderDragon();
+                }
+                lastDragonHealTime = System.currentTimeMillis();
+            }
+
+            px = EndGen.spawnX + 0.5f;
+            py = EndGen.spawnY + 0.05f;
+            pz = EndGen.spawnZ + 0.5f;
+            yaw = 3.14159f;
+            pitch = 0.08f;
+            ScreenMessage.show(ScreenMessage.MSG_ENTER_END);
+        } else {
+            endBlocks = blocks;
+            inEnd = false;
+            WorldGen.setSize(overworldSize);
+
+            if (endReturnFromNether && netherBlocks != null) {
+                inNether = true;
+                blocks = netherBlocks;
+                drops = netherDrops;
+                mobs = netherMobs;
+                arrows = netherArrows;
+                spawners = netherSpawners;
+                chestStorage = netherChests;
+                ScreenMessage.show(ScreenMessage.MSG_ENTER_NETHER);
+            } else {
+                inNether = false;
+                if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
+                blocks = overworldBlocks;
+                drops = overworldDrops;
+                mobs = overworldMobs;
+                arrows = overworldArrows;
+                spawners = overworldSpawners;
+                chestStorage = overworldChests;
+                ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
+            }
+
+            if (endReturnX >= 0f && endReturnZ >= 0f && endReturnX < WorldGen.W && endReturnZ < WorldGen.D) {
+                px = endReturnX;
+                py = endReturnY;
+                pz = endReturnZ;
+            } else {
+                int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
+                px = cx + 0.5f;
+                pz = cz + 0.5f;
+                py = findSafeSpawnY(cx, cz);
+            }
+        }
+
+        waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+        rebuildRoofHeight();
+        renderer.markVisDirty();
+        renderer.forceLightUpdate();
+
+        vy = 0f;
+        portalTicks = 0;
+        activePortalType = 0;
         portalCooldown = true;
         breakTicks = 0;
         targetX = -1;
@@ -1848,6 +2575,7 @@ public class GameCanvas extends Canvas implements Runnable {
         float eyeY = py + getEyeHeight();
         int loadedR = renderDist;
         int loadedRSq = loadedR * loadedR;
+        int loadedMobs = -1;
         for (int i = spawners.size() - 1; i >= 0; i--) {
             int[] sp = (int[]) spawners.elementAt(i);
             int sx = sp[0], sy = sp[1], sz = sp[2];
@@ -1869,7 +2597,8 @@ public class GameCanvas extends Canvas implements Runnable {
                                    (Math.abs(dz) <= loadedR);
             if (!inLoadedZone || dist3DSq > 25.0f) continue;
 
-            if (mobs.size() >= maxEntities) continue;
+            if (loadedMobs < 0) loadedMobs = countMobsInLoadedZone();
+            if (loadedMobs >= maxEntities) continue;
 
             sp[4]--;
             if (sp[4] <= 0) {
@@ -1881,7 +2610,10 @@ public class GameCanvas extends Canvas implements Runnable {
                     int mz = sz + rnd.nextInt(5) - 2;
                     if (mx < 0 || mx >= WorldGen.W || my < 1 || my >= WorldGen.H - 2 || mz < 0 || mz >= WorldGen.D) continue;
                     if (isPassableBlock(getBlock(mx, my, mz)) && isPassableBlock(getBlock(mx, my + 1, mz))) {
-                        mobs.addElement(new Mob(mType, mx + 0.5f, my + 0.05f, mz + 0.5f));
+                        float mxF = mx + 0.5f;
+                        float mzF = mz + 0.5f;
+                        mobs.addElement(new Mob(mType, mxF, my + 0.05f, mzF));
+                        if (isInLoadedZone(mxF, mzF)) loadedMobs++;
                         break;
                     }
                 }
@@ -1914,16 +2646,27 @@ public class GameCanvas extends Canvas implements Runnable {
         int sw = getWidth(), sh = getHeight();
         if (state == ST_GAME) {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
-            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether);
+            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether, inEnd, activePortalType);
             if (state == ST_GAME) {
-                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger, hudSize);
+                int dragonHp = -1;
+                boolean dragonHealing = false;
+                Mob activeDragon = findActiveDragon();
+                if (activeDragon != null) {
+                    dragonHp = activeDragon.hp;
+                    if (dragonHp < 0) dragonHp = 0;
+                    if (dragonHp > Mob.DRAGON_MAX_HP) dragonHp = Mob.DRAGON_MAX_HP;
+                    dragonHealing = (dragonHp > 0 && countEndCrystals() > 0);
+                }
+                MenuUI.drawHUD(g, sw, sh, invItem, invCount, selectedSlot, renderer, crouching, breakTicks, breakMaxTicks, showFps, currentFps, isCreative, hp, hunger, hudSize, dragonHp, Mob.DRAGON_MAX_HP, dragonHealing);
             }
         } else if (state == ST_MENU) {
             MenuUI.drawMenu(g, sw, sh, menuIdx);
         } else if (state == ST_SETTINGS) {
             MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, hudSize, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
         } else if (state == ST_CHEATS) {
-            MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, maxEntities, cheatsIdx);
+            MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, cheatsIdx);
+        } else if (state == ST_GAMERULES) {
+            MenuUI.drawGamerulesMenu(g, sw, sh, maxEntities, keepInventory, gameruleIdx);
         } else if (state == ST_WORLDS) {
             MenuUI.drawWorlds(g, sw, sh, worlds, worldIdx);
         } else if (state == ST_DEL_WORLD) {
@@ -2033,7 +2776,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
                 // Лук (148): стреляет стрелой (147) по нажатию 3
                 if (item == 148) {
-                    if (arrows.size() < maxEntities) {
+                    if (countArrowsInLoadedZone() < maxEntities) {
                         if (isCreative || consumeItemFromInv(147)) {
                             float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
                             float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
@@ -2081,7 +2824,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         return;
                     }
                     if (placeX != -1) {
-                        if (mobs.size() >= maxEntities) {
+                        if (countMobsInLoadedZone() >= maxEntities) {
                             ScreenMessage.show(ScreenMessage.entityLimit(maxEntities));
                             return;
                         }
@@ -2112,7 +2855,43 @@ public class GameCanvas extends Canvas implements Runnable {
                     }
                 }
                 
-                if (item >= 1 && item <= 65 && placeX != -1) {
+                if (item == 191 && placeX != -1) {
+                    byte belowBase = getBlock(placeX, placeY - 1, placeZ);
+                    if (belowBase != 29 && belowBase != 30) {
+                        ScreenMessage.show(ScreenMessage.MSG_CRYSTAL_NEED_BASE);
+                        return;
+                    }
+                    if (!isPassableBlock(getBlock(placeX, placeY, placeZ))) return;
+                    if (countMobsInLoadedZone() >= maxEntities) {
+                        ScreenMessage.show(ScreenMessage.entityLimit(maxEntities));
+                        return;
+                    }
+                    mobs.addElement(new Mob(Mob.TYPE_CRYSTAL, placeX + 0.5f, placeY, placeZ + 0.5f));
+                    if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) { invCount[hotIdx] = 0; invItem[hotIdx] = 0; } }
+                    return;
+                }
+
+                // Око Края (177): вставляется в пустую рамку портала Энда (67) -> (68),
+                // иначе бросается и летит к ближайшему блоку рамки портала
+                if (item == 177) {
+                    if (hitX != -1 && getBlock(hitX, hitY, hitZ) == 67) {
+                        portalUpdating = true;
+                        setBlock(hitX, hitY, hitZ, (byte) 68);
+                        portalUpdating = false;
+                        if (!isCreative) {
+                            invCount[hotIdx]--;
+                            if (invCount[hotIdx] <= 0) { invCount[hotIdx] = 0; invItem[hotIdx] = 0; }
+                        }
+                        if (!tryLightEndPortal(hitX, hitY, hitZ)) {
+                            ScreenMessage.show(ScreenMessage.MSG_END_EYE_INSERTED);
+                        }
+                    } else {
+                        throwEnderEye(hotIdx);
+                    }
+                    return;
+                }
+
+                if (item >= 1 && item <= Renderer3D.MAX_BLOCK_ID && placeX != -1) {
                     boolean needCollisionCheck = !isPassableBlock((byte) item);
                     if (needCollisionCheck && blockOverlapsPlayer(placeX, placeY, placeZ)) return;
                     byte blk = (byte) item;
@@ -2151,7 +2930,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 heldSlot = -1; invOkHeld = false; dropHoldTicks = 0;
                 state = ST_INV; return;
             }
-            if (keyCode == KEY_POUND) { pauseIdx = 0; state = ST_PAUSE; return; }
+            if (keyCode == KEY_POUND) { savePlayerState(); pauseIdx = 0; state = ST_PAUSE; return; }
 
             int action = 0;
             try { action = getGameAction(keyCode); } catch (Exception e) {}
@@ -2285,8 +3064,11 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (pauseIdx == 0) state = ST_GAME;
                 else if (pauseIdx == 1) { settingsFromPause = true; settingsIdx = 0; state = ST_SETTINGS; }
                 else {
-                    if (!inNether) overworldBlocks = blocks;
-                    else netherBlocks = blocks;
+                    if (inEnd) endBlocks = blocks;
+                    else if (inNether) netherBlocks = blocks;
+                    else overworldBlocks = blocks;
+                    int savedActiveSize = WorldGen.W;
+                    WorldGen.setSize(overworldSize);
                     if (overworldBlocks != null) WorldGen.saveWorld(currentWorldName, overworldBlocks);
                     if (netherBlocks != null) {
                         NetherGen.saveNether(currentWorldName, netherBlocks);
@@ -2295,6 +3077,12 @@ public class GameCanvas extends Canvas implements Runnable {
                             if (fcData != null) NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData);
                         }
                     }
+                    if (endBlocks != null) {
+                        EndGen.saveEnd(currentWorldName, endBlocks, endSize);
+                    }
+                    WorldGen.setSize(savedActiveSize);
+                    savePlayerState();
+                    inWorldSession = false;
                     ScreenMessage.clear();
                     state = ST_MENU;
                 }
@@ -2331,8 +3119,19 @@ public class GameCanvas extends Canvas implements Runnable {
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (cheatsIdx == 0) midlet.openInput("Время (0-24000)", String.valueOf(worldTime), 5, true, INP_TIME);
                 else if (cheatsIdx == 1) { isCreative = !isCreative; if (!isCreative) isFlying = false; }
-                else if (cheatsIdx == 2) midlet.openInput("Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
+                else if (cheatsIdx == 2) { gameruleIdx = 0; state = ST_GAMERULES; }
                 else state = ST_SETTINGS;
+            }
+        } else if (state == ST_GAMERULES) {
+            if (keyCode == KEY_POUND) { state = ST_CHEATS; return; }
+            if (action == UP) gameruleIdx = (gameruleIdx + 2) % 3;
+            else if (action == DOWN) gameruleIdx = (gameruleIdx + 1) % 3;
+            else if (action == FIRE || keyCode == KEY_NUM5) {
+                if (gameruleIdx == 0) midlet.openInput("Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
+                else if (gameruleIdx == 1) {
+                    keepInventory = !keepInventory;
+                    savePlayerState();
+                } else state = ST_CHEATS;
             }
         } else if (state == ST_WORLDS) {
             int max = worlds.size() + 1;
@@ -2347,6 +3146,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     resetDimensionState();
                     overworldBlocks = WorldGen.loadWorld(currentWorldName);
                     if (overworldBlocks == null) overworldBlocks = WorldGen.generate(16, 0, null);
+                    overworldSize = WorldGen.W;
                     netherBlocks = NetherGen.loadNether(currentWorldName);
                     if (netherBlocks != null) {
                         int[] fc = NetherGen.loadFortressChest(currentWorldName, netherChests);
@@ -2354,13 +3154,37 @@ public class GameCanvas extends Canvas implements Runnable {
                             netherChestX = fc[0]; netherChestY = fc[1]; netherChestZ = fc[2];
                         }
                     }
+                    endBlocks = EndGen.loadEnd(currentWorldName);
+                    if (endBlocks != null) {
+                        endSize = EndGen.lastLoadedSize;
+                        endNeedsCrystalScan = true;
+                    } else {
+                        endSize = EndGen.getEndSize(overworldSize);
+                        endNeedsCrystalScan = false;
+                    }
+                    WorldGen.setSize(overworldSize);
                     blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();
                     renderer.forceLightUpdate();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     scanSpawners();
-                    initInventoryForMode();
+                    int[] savedPlayer = WorldGen.loadPlayerData(currentWorldName, invItem, invCount, armorItem);
+                    if (savedPlayer != null) {
+                        selectedSlot = savedPlayer[0];
+                        if (selectedSlot < 0 || selectedSlot > 4) selectedSlot = 0;
+                        menuSlot = 5 + selectedSlot;
+                        keepInventory = (savedPlayer[1] != 0);
+                        if (savedPlayer[2] >= 2 && savedPlayer[2] <= 256) maxEntities = savedPlayer[2];
+                        hp = 20; hunger = 20; isFlying = false; burnTicks = 0;
+                        heldSlot = -1;
+                        invOkHeld = false;
+                        dropHoldTicks = 0;
+                    } else {
+                        keepInventory = false;
+                        initInventoryForMode();
+                    }
+                    inWorldSession = true;
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
@@ -2373,7 +3197,9 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == FIRE || keyCode == KEY_NUM5) {
                 String delName = (String) worlds.elementAt(worldIdx - 1);
                 WorldGen.deleteWorld(delName);
+                WorldGen.deletePlayerData(delName);
                 NetherGen.deleteNether(delName);
+                EndGen.deleteEnd(delName);
                 worlds = WorldGen.listWorlds();
                 worldIdx = 0;
                 state = ST_WORLDS;
@@ -2392,8 +3218,13 @@ public class GameCanvas extends Canvas implements Runnable {
                     currentWorldName = newWorldName;
                     resetDimensionState();
                     overworldBlocks = WorldGen.generate(newWorldSize, templateType, customPattern);
+                    overworldSize = WorldGen.W;
                     netherBlocks = null;
                     NetherGen.deleteNether(currentWorldName);
+                    endBlocks = null;
+                    endSize = EndGen.getEndSize(overworldSize);
+                    endNeedsCrystalScan = false;
+                    EndGen.deleteEnd(currentWorldName);
                     blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();
@@ -2401,7 +3232,10 @@ public class GameCanvas extends Canvas implements Runnable {
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
                     WorldGen.saveWorld(currentWorldName, overworldBlocks);
+                    keepInventory = false;
                     initInventoryForMode();
+                    inWorldSession = true;
+                    savePlayerState();
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
@@ -2412,10 +3246,13 @@ public class GameCanvas extends Canvas implements Runnable {
         }
         if (state == ST_DEAD) {
              if (action == FIRE || keyCode == KEY_NUM5) {
-                 hp = 20; hunger = 20; burnTicks = 0; portalTicks = 0; portalCooldown = false;
-                 if (inNether && overworldBlocks != null) {
-                     netherBlocks = blocks;
+                 hp = 20; hunger = 20; burnTicks = 0; portalTicks = 0; activePortalType = 0; portalCooldown = false;
+                 if ((inNether || inEnd) && overworldBlocks != null) {
+                     if (inNether) netherBlocks = blocks;
+                     if (inEnd) endBlocks = blocks;
                      inNether = false;
+                     inEnd = false;
+                     WorldGen.setSize(overworldSize);
                      blocks = overworldBlocks;
                      drops = overworldDrops;
                      mobs = overworldMobs;
@@ -2429,18 +3266,124 @@ public class GameCanvas extends Canvas implements Runnable {
                  }
                  int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                  px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz);
+                 savePlayerState();
                  state = ST_GAME;
              }
         return;
         }
     }     
     
+    private int[] findNearestEndPortalFrame(float sx, float sy, float sz) {
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
+        int strideY = W * D;
+        int total = H * strideY;
+        int bestX = -1, bestY = -1, bestZ = -1;
+        float bestDistSq = 1.0e30f;
+        for (int i = 0; i < total; i++) {
+            byte b = blocks[i];
+            if (b != 67 && b != 68) continue;
+            int y = i / strideY;
+            int rem = i - y * strideY;
+            int z = rem / W;
+            int x = rem - z * W;
+            float dx = (x + 0.5f) - sx;
+            float dy = (y + 0.5f) - sy;
+            float dz = (z + 0.5f) - sz;
+            float dSq = dx * dx + dy * dy + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestX = x;
+                bestY = y;
+                bestZ = z;
+            }
+        }
+        if (bestX == -1) return null;
+        return new int[]{bestX, bestY, bestZ};
+    }
+
+    private void throwEnderEye(int hotIdx) {
+        float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
+        float sx = px + sinY * 0.45f;
+        float sy = py + getEyeHeight() - 0.12f;
+        float sz = pz + cosY * 0.45f;
+
+        int[] target = findNearestEndPortalFrame(sx, sy, sz);
+        if (target == null) {
+            ScreenMessage.show(ScreenMessage.MSG_END_FRAME_NOT_FOUND);
+            return;
+        }
+
+        float tx = target[0] + 0.5f;
+        float ty = target[1] + 0.5f;
+        float tz = target[2] + 0.5f;
+        float dx = tx - sx, dy = ty - sy, dz = tz - sz;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        float speed = 0.28f;
+        float vx = 0f, vy = 0f, vz = 0f;
+        if (dist > 0.001f) {
+            vx = (dx / dist) * speed;
+            vy = (dy / dist) * speed;
+            vz = (dz / dist) * speed;
+        }
+
+        DroppedItem eye = new DroppedItem(177, sx, sy, sz, vx, vy, vz);
+        eye.isFlyingEye = true;
+        eye.targetX = tx;
+        eye.targetY = ty;
+        eye.targetZ = tz;
+        drops.addElement(eye);
+
+        if (!isCreative) {
+            invCount[hotIdx]--;
+            if (invCount[hotIdx] <= 0) {
+                invCount[hotIdx] = 0;
+                invItem[hotIdx] = 0;
+            }
+        }
+    }
+
     private void updateDrops() {
-        while (drops.size() > maxEntities) {
-            drops.removeElementAt(0);
+        int loadedDrops = 0;
+        int dropsSize = drops.size();
+        for (int i = 0; i < dropsSize; i++) {
+            DroppedItem d = (DroppedItem) drops.elementAt(i);
+            if (!d.isFlyingEye && !d.isDeathDrop && isInLoadedZone(d.x, d.z)) loadedDrops++;
+        }
+        int idx = 0;
+        while (loadedDrops > maxEntities && idx < drops.size()) {
+            DroppedItem d = (DroppedItem) drops.elementAt(idx);
+            if (!d.isFlyingEye && !d.isDeathDrop && isInLoadedZone(d.x, d.z)) {
+                drops.removeElementAt(idx);
+                loadedDrops--;
+            } else {
+                idx++;
+            }
         }
         for (int i = drops.size() - 1; i >= 0; i--) {
             DroppedItem d = (DroppedItem) drops.elementAt(i);
+            if (d.isFlyingEye) {
+                d.ageTicks++;
+                d.x += d.vx;
+                d.y += d.vy;
+                d.z += d.vz;
+                float rdx = d.targetX - d.x;
+                float rdy = d.targetY - d.y;
+                float rdz = d.targetZ - d.z;
+                float rSq = rdx * rdx + rdy * rdy + rdz * rdz;
+                if (rSq <= 0.45f || d.ageTicks >= 50) {
+                    if (rSq <= 0.45f) {
+                        d.x = d.targetX;
+                        d.y = d.targetY + 0.55f;
+                        d.z = d.targetZ;
+                    }
+                    d.isFlyingEye = false;
+                    d.vx = 0f;
+                    d.vy = 0.1f;
+                    d.vz = 0f;
+                    d.ageTicks = 0;
+                }
+                continue;
+            }
             d.ageTicks++;
             d.vy -= 0.04f;
             float nx = d.x + d.vx, ny = d.y + d.vy, nz = d.z + d.vz;
@@ -2461,8 +3404,15 @@ public class GameCanvas extends Canvas implements Runnable {
             if (d.ageTicks > 10) {
                 float ddx = d.x - px, ddy = d.y - (py + 0.8f), ddz = d.z - pz;
                 if (ddx * ddx + ddy * ddy + ddz * ddz < 1.5f) {
-                    addItemToInventory(d.itemId);
-                    drops.removeElementAt(i);
+                    int remaining = 0;
+                    for (int c = 0; c < d.count; c++) {
+                        if (!addItemToInventory(d.itemId)) remaining++;
+                    }
+                    if (remaining <= 0) {
+                        drops.removeElementAt(i);
+                    } else {
+                        d.count = remaining;
+                    }
                 }
             }
         }

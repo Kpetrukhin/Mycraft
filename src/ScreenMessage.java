@@ -17,7 +17,10 @@ public class ScreenMessage {
     public static final String MSG_USAGE_GIVE = "Исп: /give <блок> [кол-во]";
     public static final String MSG_UNKNOWN_BLOCK = "Неизвестный блок: ";
     public static final String MSG_GIVEN = "Выдано: ";
+    public static final String MSG_USAGE_GAMERULE = "Исп: /gamerule <entitycount|keepinventory> <знач>";
     public static final String MSG_USAGE_ENTITYCOUNT = "Исп: /gamerule entitycount <2-256>";
+    public static final String MSG_USAGE_KEEPINVENTORY = "Исп: /gamerule keepinventory <true|false>";
+    public static final String MSG_KEEPINVENTORY_SET = "keepinventory = ";
     public static final String MSG_ERR_RANGE_2_256 = "Значение: от 2 до 256!";
     public static final String MSG_ENTITYCOUNT_SET = "entitycount = ";
     public static final String MSG_ERR_NUM_2_256 = "Ошибка числа (2-256)";
@@ -30,10 +33,16 @@ public class ScreenMessage {
     public static final String MSG_SPAWNER_SET = "Спавнер обновлён";
     public static final String MSG_PORTAL_LIT = "Портал в Ад зажжён!";
     public static final String MSG_ENTER_NETHER = "Вы попали в Ад!";
+    public static final String MSG_ENTER_END = "Вы попали в Энд!";
     public static final String MSG_ENTER_OVERWORLD = "Вы вернулись в обычный мир";
     public static final String MSG_USAGE_SUMMON = "Исп: /summon <моб> [кол-во]";
     public static final String MSG_UNKNOWN_MOB = "Неизвестный моб: ";
     public static final String MSG_SUMMONED = "Заспавнено: ";
+    public static final String MSG_CRYSTAL_NEED_BASE = "Нужен обсидиан или бедрок!";
+    public static final String MSG_DRAGON_DEFEATED = "Дракон Края повержен!";
+    public static final String MSG_END_EYE_INSERTED = "Око Края вставлено";
+    public static final String MSG_END_PORTAL_LIT = "Портал в Энд активирован!";
+    public static final String MSG_END_FRAME_NOT_FOUND = "Рамка портала не найдена!";
 
     private static String[] messages = new String[MAX_MESSAGES];
     private static long[] expireTimes = new long[MAX_MESSAGES];
@@ -69,6 +78,10 @@ public class ScreenMessage {
 
     public static String entityCountSet(int value) {
         return MSG_ENTITYCOUNT_SET + value;
+    }
+
+    public static String keepInventorySet(boolean value) {
+        return MSG_KEEPINVENTORY_SET + value;
     }
 
     public static String unknownRule(String rule) {

@@ -39,7 +39,10 @@ public class MainMidlet extends MIDlet implements CommandListener {
     public void pauseApp() {}
 
     public void destroyApp(boolean unconditional) {
-        if (canvas != null) canvas.running = false;
+        if (canvas != null) {
+            canvas.savePlayerState();
+            canvas.running = false;
+        }
         notifyDestroyed();
     }
 }

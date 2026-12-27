@@ -2,9 +2,9 @@ import javax.microedition.lcdui.*;
 import java.util.Vector;
 
 public class Renderer3D {
-    public static final int MAX_BLOCK_ID = 65;
+    public static final int MAX_BLOCK_ID = 69;
     public static final int ITEM_START = 101;
-    public static final int ITEM_COUNT = 90;
+    public static final int ITEM_COUNT = 91;
     private int[] nearGreedyStamp;
     private int[] lodGreedyStamp;
     private int greedyStampCur = 0;
@@ -21,7 +21,7 @@ public class Renderer3D {
     public int[][][] texRGB = new int[MAX_BLOCK_ID + 1][4][64];
     public int[] furnaceLitFront = new int[64];
     public int[][][] itemTexRGB = new int[ITEM_COUNT][1][64];
-    public int[][][] mobTexRGB = new int[6][4][64];
+    public int[][][] mobTexRGB = new int[10][4][64];
 
     public int[][] lodBaseRGB = new int[MAX_BLOCK_ID + 1][6];
     public int[][] lodLitRGB = new int[MAX_BLOCK_ID + 1][6];
@@ -33,6 +33,7 @@ public class Renderer3D {
 
     private int lastLightBucket = -1;
     private boolean lastInNether = false;
+    private boolean lastInEnd = false;
     private float cachedDayLight = 1.0f;
     private int cachedSkyColor = 0xFF87CEEB;
 
@@ -105,7 +106,7 @@ public class Renderer3D {
     }
 
     public static boolean isTransparentOrSpecial(int id) {
-        return id == 0 || id == 18 || id == 32 || (id >= 40 && id <= 52) || id == 64 || id == 65;
+        return id == 0 || id == 18 || id == 32 || (id >= 40 && id <= 52) || (id >= 64 && id <= 69);
     }
 
     private void loadTextures() {
@@ -211,6 +212,24 @@ public class Renderer3D {
             System.arraycopy(texRGB[18][0], 0, texRGB[18][2], 0, 64);
             aImg.getRGB(texRGB[64][0], 0, 8, 16, 16, 8, 8);
             aImg.getRGB(texRGB[65][0], 0, 8, 16, 24, 8, 8);
+            if (aImg.getHeight() >= 40) {
+                // 66 Паутина (0, 32)
+                aImg.getRGB(texRGB[66][0], 0, 8, 0, 32, 8, 8);
+                // 67 Рамка портала Энда (пустая): верх (8, 32), бок (24, 32), низ = эндерняк (63)
+                aImg.getRGB(texRGB[67][0], 0, 8, 8, 32, 8, 8);
+                aImg.getRGB(texRGB[67][1], 0, 8, 24, 32, 8, 8);
+                System.arraycopy(texRGB[63][0], 0, texRGB[67][2], 0, 64);
+                System.arraycopy(texRGB[67][1], 0, texRGB[67][3], 0, 64);
+                // 68 Рамка портала Энда (с оком): верх (16, 32), бок (24, 32), низ = эндерняк (63)
+                aImg.getRGB(texRGB[68][0], 0, 8, 16, 32, 8, 8);
+                aImg.getRGB(texRGB[68][1], 0, 8, 24, 32, 8, 8);
+                System.arraycopy(texRGB[63][0], 0, texRGB[68][2], 0, 64);
+                System.arraycopy(texRGB[68][1], 0, texRGB[68][3], 0, 64);
+                // 69 Портал Энда (32, 32)
+                aImg.getRGB(texRGB[69][0], 0, 8, 32, 32, 8, 8);
+                System.arraycopy(texRGB[69][0], 0, texRGB[69][1], 0, 64);
+                System.arraycopy(texRGB[69][0], 0, texRGB[69][2], 0, 64);
+            }
         } catch (Exception e) {}
 
 
@@ -232,13 +251,13 @@ public class Renderer3D {
             }
             int iconFace = 1;
             if (b == 8 || b == 16 || b == 19 || b == 20) iconFace = 3;
-            else if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || b == 64 || b == 65 || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
+            else if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || (b >= 64 && b <= 69) || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
             int[] src8 = texRGB[tb][iconFace];
             int[] dst16 = new int[256];
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     int c = src8[((y >> 1) << 3) + (x >> 1)];
-                    if ((b >= 40 && b <= 51 || b == 64 || b == 65) && (c & 0x00FFFFFF) == 0) dst16[y * 16 + x] = 0x00000000;
+                    if ((b >= 40 && b <= 51 || b == 64 || b == 65 || b == 66) && (c & 0x00FFFFFF) == 0) dst16[y * 16 + x] = 0x00000000;
                     else dst16[y * 16 + x] = 0xFF000000 | (c & 0x00FFFFFF);
                 }
             }
@@ -283,11 +302,14 @@ public class Renderer3D {
             }
         } catch (Exception e) {}
 
-        // Спрайты 6 мобов из mobs.png (48x32)
+        // Спрайты 10 мобов из mobs.png (80x32)
         try {
             Image mImg = Image.createImage("/mobs.png");
-            int[][] coords = {{0, 0}, {16, 0}, {0, 16}, {16, 16}, {32, 0}, {32, 16}};
-            for (int m = 0; m < 6; m++) {
+            int[][] coords = {
+                {0, 0}, {16, 0}, {0, 16}, {16, 16}, {32, 0}, {32, 16},
+                {48, 0}, {64, 0}, {48, 16}, {64, 16}
+            };
+            for (int m = 0; m < 10; m++) {
                 int ox = coords[m][0], oy = coords[m][1];
                 if (ox + 16 <= mImg.getWidth() && oy + 16 <= mImg.getHeight()) {
                     mImg.getRGB(mobTexRGB[m][0], 0, 8, ox,     oy,     8, 8);
@@ -296,6 +318,17 @@ public class Renderer3D {
                     mImg.getRGB(mobTexRGB[m][3], 0, 8, ox + 8, oy + 8, 8, 8);
                 }
             }
+            // Иконка Кристалла Края (ID 191, idx 90): передняя 8x8 текстура из mobs.png
+            int cIdx = 90;
+            System.arraycopy(mobTexRGB[Mob.TYPE_CRYSTAL][2], 0, itemTexRGB[cIdx][0], 0, 64);
+            int[] cDst16 = new int[256];
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    int col = itemTexRGB[cIdx][0][((y >> 1) << 3) + (x >> 1)];
+                    cDst16[y * 16 + x] = 0xFF000000 | (col & 0x00FFFFFF);
+                }
+            }
+            itemIcons[cIdx] = Image.createRGBImage(cDst16, 16, 16, true);
         } catch (Exception e) {}
 
         // Фон меню из wall.png
@@ -333,13 +366,17 @@ public class Renderer3D {
         return 0.25f + 0.75f * ((worldTime - 22000) / 2000f);
     }
 
-    private void updateLazyLightIfNeeded(int worldTime, boolean inNether) {
-        int bucket = inNether ? -2 : (worldTime / 200);
-        if (bucket == lastLightBucket && inNether == lastInNether) return;
+    private void updateLazyLightIfNeeded(int worldTime, boolean inNether, boolean inEnd) {
+        int bucket = inEnd ? -3 : (inNether ? -2 : (worldTime / 200));
+        if (bucket == lastLightBucket && inNether == lastInNether && inEnd == lastInEnd) return;
         lastLightBucket = bucket;
         lastInNether = inNether;
+        lastInEnd = inEnd;
 
-        if (inNether) {
+        if (inEnd) {
+            cachedDayLight = 0.78f;
+            cachedSkyColor = 0xFF0A0614;
+        } else if (inNether) {
             cachedDayLight = 0.72f;
             cachedSkyColor = 0xFF3E0A0A;
         } else {
@@ -508,13 +545,31 @@ public class Renderer3D {
             drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 65 Саженец дуба: крест X (как высокая трава)
-        if (id == 65) {
-            int[] tex = texRGB[65][0];
+        // 65 Саженец дуба и 66 Паутина: крест X (как высокая трава)
+        if (id == 65 || id == 66) {
+            int[] tex = texRGB[id][0];
             drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.85f, x + 0.15f, y + 1f, z + 0.15f, x + 0.15f, y, z + 0.15f, x + 0.85f, y, z + 0.85f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.85f, x + 0.85f, y + 1f, z + 0.15f, x + 0.85f, y, z + 0.15f, x + 0.15f, y, z + 0.85f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.15f, x + 0.15f, y + 1f, z + 0.85f, x + 0.15f, y, z + 0.85f, x + 0.85f, y, z + 0.15f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            return;
+        }
+        // 67 Рамка портала Энда (пустая) и 68 (с Оком Края): высота 7/8 = 0.875f
+        if (id == 67 || id == 68) {
+            float topY = y + 0.875f;
+            if (ey > topY) drawFaceTex(x, topY, z + 1, x + 1, topY, z + 1, x + 1, topY, z, x, topY, z, texRGB[id][0], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey < y) drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, texRGB[id][2], false, 0.55f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, texRGB[id][1], false, 0.82f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, texRGB[id][1], false, 0.82f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, texRGB[id][1], false, 0.72f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, texRGB[id][1], false, 0.72f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            return;
+        }
+        // 69 Портал Энда: непрозрачная тёмная звёздная плоскость на высоте 0.75f
+        if (id == 69) {
+            float pyTop = y + 0.75f;
+            int[] tex = texRGB[69][0];
+            drawFaceTex(x, pyTop, z + 1, x + 1, pyTop, z + 1, x + 1, pyTop, z, x, pyTop, z, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
     }
@@ -666,7 +721,7 @@ public class Renderer3D {
                        float px, float eyeY, float pz, float yaw, float pitch,
                        int texDist, int lodDist, int worldTime,
                        int hitX, int hitY, int hitZ, boolean headInWater,
-                       int portalTicks, boolean inNether) {
+                       int portalTicks, boolean inNether, boolean inEnd, int portalType) {
         this.currentSpawners = spawners;
         if (resScale < 10 || resScale > 100) resScale = 100;
         sw = Math.max(12, (fullW * resScale + 50) / 100);
@@ -679,7 +734,7 @@ public class Renderer3D {
         }
         screenBuf = smallBuf;
 
-        updateLazyLightIfNeeded(worldTime, inNether);
+        updateLazyLightIfNeeded(worldTime, inNether, inEnd);
         float liveDayLight = cachedDayLight;
         spinAngle = worldTime * 0.18f;
 
@@ -805,7 +860,7 @@ public class Renderer3D {
                         continue;
                     }
 
-                    if ((id >= 40 && id <= 52) || id == 64 || id == 65) {
+                    if ((id >= 40 && id <= 52) || (id >= 64 && id <= 69)) {
                         if (!isLod) drawSpecialBlock(blocks, id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         continue;
                     }
@@ -884,14 +939,39 @@ public class Renderer3D {
         if (hitX != -1) drawBlockOutline(hitX, hitY, hitZ, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
 
         int maxRSq = maxR * maxR;
+        int dragonMaxRSq = 48 * 48;
         int mobCount = mobs.size();
         for (int i = 0; i < mobCount; i++) {
             Mob m = (Mob) mobs.elementAt(i);
             float mdx = m.x - px, mdz = m.z - pz;
-            if (mdx * lookX + mdz * lookZ < backLimit) continue;
+            float mBackLim = (m.type == Mob.TYPE_DRAGON) ? -4.5f : backLimit;
+            if (mdx * lookX + mdz * lookZ < mBackLim) continue;
             float mdSq = mdx * mdx + mdz * mdz;
-            if (mdSq <= maxRSq) {
+            int limSq = (m.type == Mob.TYPE_DRAGON && dragonMaxRSq > maxRSq) ? dragonMaxRSq : maxRSq;
+            if (mdSq <= limSq) {
                 drawMob(m, mdSq > texDistSq, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                if (m.type == Mob.TYPE_DRAGON && m.hp > 0) {
+                    Mob nearC = null;
+                    float nearDSq = 999999f;
+                    for (int j = 0; j < mobCount; j++) {
+                        Mob cm = (Mob) mobs.elementAt(j);
+                        if (cm.type == Mob.TYPE_CRYSTAL) {
+                            float cdx = cm.x - m.x, cdz = cm.z - m.z;
+                            float cdSq = cdx * cdx + cdz * cdz;
+                            if (cdSq < nearDSq) { nearDSq = cdSq; nearC = cm; }
+                        }
+                    }
+                    if (nearC != null) {
+                        float x0w = nearC.x - px, y0w = (nearC.y + 0.5f) - eyeY, z0w = nearC.z - pz;
+                        float bx0 = x0w * cosY - z0w * sinY, bz0t = x0w * sinY + z0w * cosY;
+                        float by0 = y0w * cosP + bz0t * sinP, bz0 = -y0w * sinP + bz0t * cosP;
+
+                        float x1w = m.x - px, y1w = (m.y + m.height * 0.5f) - eyeY, z1w = m.z - pz;
+                        float bx1 = x1w * cosY - z1w * sinY, bz1t = x1w * sinY + z1w * cosY;
+                        float by1 = y1w * cosP + bz1t * sinP, bz1 = -y1w * sinP + bz1t * cosP;
+                        drawLine3DColor(bx0, by0, bz0, bx1, by1, bz1, fov, 0xFFE040FB);
+                    }
+                }
             }
         }
 
@@ -929,10 +1009,18 @@ public class Renderer3D {
             int alpha = (pProg * 240) / 100;
             int invA = 256 - alpha;
             int pulse = (int) (Math.sin(portalTicks * 0.35f) * 18);
-            int pR = 162 + pulse;
+            int pR, pG, pB;
+            if (portalType == 69) {
+                pR = 18 + (pulse >> 1);
+                pG = 10 + (pulse >> 2);
+                pB = 48 + pulse;
+            } else {
+                pR = 162 + pulse;
+                pG = 20;
+                pB = 224 + (pulse >> 1);
+            }
             if (pR < 0) pR = 0; else if (pR > 255) pR = 255;
-            int pG = 20;
-            int pB = 224 + (pulse >> 1);
+            if (pG < 0) pG = 0; else if (pG > 255) pG = 255;
             if (pB < 0) pB = 0; else if (pB > 255) pB = 255;
             int prA = pR * alpha;
             int pgA = pG * alpha;
@@ -976,12 +1064,16 @@ public class Renderer3D {
 
     private void drawMiniMobInSpawner(int mobType, float mx, float my, float mz, float angle,
         float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        if (mobType < 0 || mobType >= 6) mobType = Mob.TYPE_BLAZE;
+        if (mobType < 0 || mobType >= 10) mobType = Mob.TYPE_BLAZE;
         float hw = 0.16f, hh = 0.42f;
         if (mobType == Mob.TYPE_CHICKEN) { hw = 0.15f; hh = 0.22f; }
         else if (mobType == Mob.TYPE_PIG) { hw = 0.19f; hh = 0.24f; }
         else if (mobType == Mob.TYPE_MAGMA) { hw = 0.19f; hh = 0.36f; }
         else if (mobType == Mob.TYPE_SKELETON) { hw = 0.13f; hh = 0.44f; }
+        else if (mobType == Mob.TYPE_ENDERMAN) { hw = 0.11f; hh = 0.48f; }
+        else if (mobType == Mob.TYPE_SPIDER) { hw = 0.24f; hh = 0.16f; }
+        else if (mobType == Mob.TYPE_CRYSTAL) { hw = 0.20f; hh = 0.40f; }
+        else if (mobType == Mob.TYPE_DRAGON) { hw = 0.24f; hh = 0.18f; }
         float s = (float) Math.sin(angle), c = (float) Math.cos(angle);
         float rx1 = -hw * c - (-hw) * s, rz1 = -hw * s + (-hw) * c;
         float rx2 =  hw * c - (-hw) * s, rz2 =  hw * s + (-hw) * c;
@@ -1002,35 +1094,38 @@ public class Renderer3D {
     
     private void drawMob(Mob m, boolean isLod, float light,
                          float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        float hw = m.width * 0.5f;
+        float hwFront = m.frontWidth * 0.5f;
+        float hwBack = m.width * 0.5f;
         float hd = m.depth * 0.5f;
         float h = m.height;
         if (m.type == Mob.TYPE_MAGMA) {
             if (!m.onGround) {
                 if (m.vy > 0.05f) {
-                    h *= 1.18f; hw *= 0.90f; hd *= 0.90f;
+                    h *= 1.18f; hwFront *= 0.90f; hwBack *= 0.90f; hd *= 0.90f;
                 } else if (m.vy < -0.10f) {
-                    h *= 1.08f; hw *= 0.95f; hd *= 0.95f;
+                    h *= 1.08f; hwFront *= 0.95f; hwBack *= 0.95f; hd *= 0.95f;
                 }
             } else if (m.jumpCooldown > 0 && m.jumpCooldown <= 4) {
-                h *= 0.78f; hw *= 1.13f; hd *= 1.13f;
+                h *= 0.78f; hwFront *= 1.13f; hwBack *= 1.13f; hd *= 1.13f;
             }
         }
         float sM = (float) Math.sin(m.yaw);
         float cM = (float) Math.cos(m.yaw);
 
-        float hc = hw * cM, hs = hw * sM;
+        float hcf = hwFront * cM, hsf = hwFront * sM;
+        float hcb = hwBack * cM, hsb = hwBack * sM;
         float dc = hd * cM, ds = hd * sM;
         float mx = m.x, my = m.y, mz = m.z;
 
-        mWx[0] = mx - hc + ds; mWy[0] = my;     mWz[0] = mz + hs + dc;
-        mWx[1] = mx + hc + ds; mWy[1] = my;     mWz[1] = mz - hs + dc;
-        mWx[2] = mx + hc - ds; mWy[2] = my;     mWz[2] = mz - hs - dc;
-        mWx[3] = mx - hc - ds; mWy[3] = my;     mWz[3] = mz + hs - dc;
-        mWx[4] = mWx[0];       mWy[4] = my + h; mWz[4] = mWz[0];
-        mWx[5] = mWx[1];       mWy[5] = my + h; mWz[5] = mWz[1];
-        mWx[6] = mWx[2];       mWy[6] = my + h; mWz[6] = mWz[2];
-        mWx[7] = mWx[3];       mWy[7] = my + h; mWz[7] = mWz[3];
+        // Передние вершины (0,1,4,5) используют hwFront, задние (2,3,6,7) — hwBack (трапеция для дракона)
+        mWx[0] = mx - hcf + ds; mWy[0] = my;     mWz[0] = mz + hsf + dc;
+        mWx[1] = mx + hcf + ds; mWy[1] = my;     mWz[1] = mz - hsf + dc;
+        mWx[2] = mx + hcb - ds; mWy[2] = my;     mWz[2] = mz - hsb - dc;
+        mWx[3] = mx - hcb - ds; mWy[3] = my;     mWz[3] = mz + hsb - dc;
+        mWx[4] = mWx[0];        mWy[4] = my + h; mWz[4] = mWz[0];
+        mWx[5] = mWx[1];        mWy[5] = my + h; mWz[5] = mWz[1];
+        mWx[6] = mWx[2];        mWy[6] = my + h; mWz[6] = mWz[2];
+        mWx[7] = mWx[3];        mWy[7] = my + h; mWz[7] = mWz[3];
 
         boolean isHurt = m.hurtTicks > 0;
         for (int f = 0; f < 6; f++) {
@@ -1175,6 +1270,10 @@ public class Renderer3D {
     }
 
     private void drawLine3D(float x0, float y0, float z0, float x1, float y1, float z1, float fov) {
+        drawLine3DColor(x0, y0, z0, x1, y1, z1, fov, 0xFF000000);
+    }
+
+    private void drawLine3DColor(float x0, float y0, float z0, float x1, float y1, float z1, float fov, int color) {
         float nearZ = 0.15f;
         if (z0 < nearZ && z1 < nearZ) return;
         if (z0 < nearZ) {
@@ -1211,7 +1310,7 @@ public class Renderer3D {
             int py = yFp >> 12;
             if (px >= 0 && px < sw && py >= 0 && py < sh) {
                 int idx = py * sw + px;
-                if (izFp + 134217 >= invZBuf[idx]) screenBuf[idx] = 0xFF000000;
+                if (izFp + 134217 >= invZBuf[idx]) screenBuf[idx] = color;
             }
             xFp += dxFp;
             yFp += dyFp;
@@ -1229,8 +1328,9 @@ public class Renderer3D {
 
     private void drawDropSprite(DroppedItem d, float ex, float ey, float ez,
                                 float sinY, float cosY, float sinP, float cosP, float fov, float light) {
-        float bob = (float) Math.sin(d.ageTicks * 0.2f) * 0.06f;
-        float dx = d.x - ex, dy = (d.y + 0.22f + bob) - ey, dz = d.z - ez;
+        boolean flyingEye = d.isFlyingEye;
+        float bob = flyingEye ? 0f : (float) Math.sin(d.ageTicks * 0.2f) * 0.06f;
+        float dx = d.x - ex, dy = (d.y + (flyingEye ? 0f : 0.22f) + bob) - ey, dz = d.z - ez;
         float rx = dx * cosY - dz * sinY;
         float rz1 = dx * sinY + dz * cosY;
         float ry = dy * cosP + rz1 * sinP;
@@ -1241,8 +1341,12 @@ public class Renderer3D {
         int invZFp = (int) (invZ * 16777216f);
         int cxScr = (int) (sw * 0.5f + rx * fov * invZ);
         int cyScr = (int) (sh * 0.5f - ry * fov * invZ);
-        int size = (int) (0.34f * fov * invZ);
-        if (size < 3) return;
+        int size = (int) ((flyingEye ? 0.44f : 0.34f) * fov * invZ);
+        if (flyingEye) {
+            if (size < 4) size = 4;
+        } else if (size < 3) {
+            return;
+        }
         if (size > 80) size = 80;
 
         int x0 = cxScr - size / 2, y0 = cyScr - size / 2;
@@ -1252,7 +1356,7 @@ public class Renderer3D {
         if (minX >= maxX || minY >= maxY) return;
 
         boolean isItem = (d.itemId >= ITEM_START);
-        boolean alphaDrop = isItem || (d.itemId >= 40 && d.itemId <= 51) || d.itemId == 64 || d.itemId == 65;
+        boolean alphaDrop = isItem || (d.itemId >= 40 && d.itemId <= 51) || d.itemId == 64 || d.itemId == 65 || d.itemId == 66;
         int[] tex;
         if (isItem) {
             int idx = d.itemId - ITEM_START;
@@ -1260,10 +1364,10 @@ public class Renderer3D {
             tex = itemTexRGB[idx][0];
         } else {
             int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19 || d.itemId == 20) ? 3
-                : ((d.itemId == 1 || d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || d.itemId == 64 || d.itemId == 65 || (d.itemId >= 40 && d.itemId <= 51 && d.itemId != 47 && d.itemId != 48 && d.itemId != 49)) ? 0 : 1);
+                : ((d.itemId == 1 || d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || (d.itemId >= 64 && d.itemId <= 69) || (d.itemId >= 40 && d.itemId <= 51 && d.itemId != 47 && d.itemId != 48 && d.itemId != 49)) ? 0 : 1);
             tex = texRGB[d.itemId][iconFace];
         }
-        int shInt = (int) (light * 256);
+        int shInt = flyingEye ? 256 : (int) (light * 256);
         int stepFp = (8 << 12) / size;
         int vStartFp = (minY - y0) * stepFp;
         int uStartFp = (minX - x0) * stepFp;
@@ -1294,13 +1398,13 @@ public class Renderer3D {
             int uFp = uStartFp;
             for (int px = minX; px < maxX; px++) {
                 int idx = row + px;
-                if (invZFp > invZBuf[idx]) {
+                if (flyingEye || invZFp > invZBuf[idx]) {
                     int c = tex[tvOff | ((uFp >> 12) & 7)];
                     if (alphaDrop && (c & 0x00FFFFFF) == 0) {
                         uFp += stepFp;
                         continue;
                     }
-                    invZBuf[idx] = invZFp;
+                    if (invZFp > invZBuf[idx]) invZBuf[idx] = invZFp;
                     if (shInt >= 256) {
                         screenBuf[idx] = 0xFF000000 | c;
                     } else {

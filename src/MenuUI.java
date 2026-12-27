@@ -15,14 +15,16 @@ public class MenuUI {
         "Незер. кирпичи", "Резн. незер. кирпичи", "Потреск. незер. кирпичи",
         "Незер. золот. руда", "Блок рудн. золота", "Блок рудн. железа",
         "Незер-кварц. руда", "Кварцевый блок", "Кварцевая колонна", "Кварц. кирпичи",
-        "Эндерняк", "Спавнер мобов", "Саженец дуба"
+        "Эндерняк", "Спавнер мобов", "Саженец дуба", "Паутина",
+        "Рамка портала Энда", "Рамка Энда (око)", "Портал Энда"
     };
 
     public static final int[] CREATIVE_BLOCKS = {
         1, 2, 3, 4, 5, 6, 7, 13, 12, 14, 21, 23, 27, 28,
         8, 16, 19, 17, 24, 22, 30, 31, 18, 32,
-        45, 46, 47, 48, 49, 50, 64, 65,
-        53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 29
+        45, 46, 47, 48, 49, 50, 64, 65, 66,
+        53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
+        67, 68, 69, 29
     };
 
     public static final String[] ITEM_NAMES = {
@@ -52,10 +54,12 @@ public class MenuUI {
         "Жемчуг Края", "Око Края", "Сгусток магмы", "", "Золотые ботинки",
         // 181..190 (r=8 c=0..7, reserved 189, r=8 c=8)
         "Золотой меч", "Золотая лопата", "Золотая кирка", "Золотая мотыга", "Золотой топор",
-        "Золотой самородок", "Золотой слиток", "Рудное золото", "", "Яйцо: Магма-куб"
+        "Золотой самородок", "Золотой слиток", "Рудное золото", "", "Яйцо: Магма-куб",
+        // 191 (передняя текстура кристалла из mobs.png)
+        "Кристалл Края"
     };
 
-    // Все 81 уникальный предмет из items.png (временно убраны: кожаная броня 157..159,161, огн. шар 179, яйцо паука 189)
+    // Все 82 уникальных предмета (включая Кристалл Края 191)
     public static final int[] CREATIVE_ITEMS = {
         101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
         111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
@@ -65,7 +69,7 @@ public class MenuUI {
         151, 152, 153, 154, 155, 156, 160, 162, 163, 164,
         165, 166, 170, 171, 172, 173, 174, 175, 176, 177,
         178, 180, 181, 182, 183, 184, 185, 186, 187, 188,
-        190
+        190, 191
     };
 
     public static String getItemName(int id) {
@@ -80,7 +84,8 @@ public class MenuUI {
                                Renderer3D renderer, boolean crouching,
                                int breakTicks, int breakMax,
                                boolean showFps, int fps,
-                               boolean isCreative, int hp, int hunger, int hs) {
+                               boolean isCreative, int hp, int hunger, int hs,
+                               int dragonHp, int dragonMaxHp, boolean dragonHealing) {
         if (hs < 50) hs = 50;
         else if (hs > 300) hs = 300;
         int fSz = hs < 85 ? Font.SIZE_SMALL : (hs >= 145 ? Font.SIZE_LARGE : Font.SIZE_MEDIUM);
@@ -109,6 +114,44 @@ public class MenuUI {
         }
 
         int mX = Math.max(2, (3 * hs + 50) / 100), topY = Math.max(2, (4 * hs + 50) / 100);
+        if (dragonHp >= 0 && dragonMaxHp > 0) {
+            int shownHp = dragonHp;
+            if (shownHp > dragonMaxHp) shownHp = dragonMaxHp;
+            String dTitle = (sw <= 140 ? "Дракон " : "Эндер Дракон ") + shownHp + "/" + dragonMaxHp;
+            if (dragonHealing) dTitle = dTitle + " +2";
+            int bossFs = (sw <= 140 || hs < 85) ? Font.SIZE_SMALL : fSz;
+            int bossFH = bossFs == Font.SIZE_SMALL ? 9 : (bossFs == Font.SIZE_LARGE ? 13 : 11);
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, bossFs));
+            int barW = Math.min(sw - 10, Math.max(76, (sw * 76) / 100));
+            int barX = (sw - barW) / 2;
+            int barH = Math.max(5, (7 * hs + 50) / 100);
+            g.setColor(0xFF000000);
+            g.drawString(dTitle, cx + 1, topY + 1, Graphics.TOP | Graphics.HCENTER);
+            g.setColor(dragonHealing ? 0xFFF3B5FF : 0xFFE6C6FF);
+            g.drawString(dTitle, cx, topY, Graphics.TOP | Graphics.HCENTER);
+            topY += bossFH + 2;
+            int innerW = Math.max(1, barW - 2);
+            int fillW = (shownHp * innerW) / dragonMaxHp;
+            if (fillW < 0) fillW = 0;
+            if (fillW > innerW) fillW = innerW;
+            g.setColor(0xFF000000);
+            g.fillRect(barX, topY, barW, barH);
+            g.setColor(0xFF281036);
+            g.fillRect(barX + 1, topY + 1, innerW, Math.max(1, barH - 2));
+            if (fillW > 0) {
+                g.setColor(0xFF9C27B0);
+                g.fillRect(barX + 1, topY + 1, fillW, Math.max(1, barH - 2));
+                if (barH >= 5) {
+                    g.setColor(0xFFCE93D8);
+                    g.fillRect(barX + 1, topY + 1, fillW, 1);
+                }
+            }
+            g.setColor(dragonHealing ? 0xFFE040FB : 0xFF6A1B9A);
+            g.drawRect(barX, topY, barW - 1, barH - 1);
+            topY += barH + 3;
+            g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, fSz));
+        }
+
         if (showFps) {
             String fStr = "FPS: " + fps;
             int fpsH = Math.max(fH + 2, (14 * hs + 50) / 100);
@@ -247,12 +290,21 @@ public class MenuUI {
         g.setFont(Font.getDefaultFont());
     }
 
-    public static void drawCheatsMenu(Graphics g, int sw, int sh, int worldTime, boolean isCreative, int maxEntities, int idx) {
+    public static void drawCheatsMenu(Graphics g, int sw, int sh, int worldTime, boolean isCreative, int idx) {
         clearBg(g, sw, sh, "МЕНЮ ЧИТОВ");
         drawBtn(g, sw, "Время (0-24000): " + worldTime + " [OK]", 45, idx == 0);
         drawBtn(g, sw, "Режим: " + (isCreative ? "Творческий" : "Выживание"), 73, idx == 1);
-        drawBtn(g, sw, "Сущности (2-256): " + maxEntities + " [OK]", 101, idx == 2);
+        drawBtn(g, sw, "gamerule", 101, idx == 2);
         drawBtn(g, sw, "Назад", 129, idx == 3);
+    }
+
+    public static void drawGamerulesMenu(Graphics g, int sw, int sh, int maxEntities, boolean keepInventory, int idx) {
+        clearBg(g, sw, sh, "GAMERULE");
+        g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+        drawBtn(g, sw, "Сущности (2-256): " + maxEntities + " [OK]", 45, idx == 0);
+        drawBtn(g, sw, "keepinventory: " + (keepInventory ? "ВКЛ" : "ВЫКЛ"), 73, idx == 1);
+        drawBtn(g, sw, "Назад", 101, idx == 2);
+        g.setFont(Font.getDefaultFont());
     }
 
     public static void drawWorlds(Graphics g, int sw, int sh, Vector worlds, int idx) {

@@ -116,6 +116,7 @@ public class WorldGen {
         spawnOres(blocks, rnd, (byte) 32, 1, 3,  (W * D) / 95, 3);
 
         carveCaves(blocks, heightMap, rnd);
+        buildEndPortalRoom(blocks, rnd);
 
         int mid = W / 2;
         for (int z = 1; z < D - 1; z++) {
@@ -128,6 +129,7 @@ public class WorldGen {
             }
         }
 
+        int oakCount = 0;
         int treeCount = Math.max(3, (W * D) / 70);
         for (int t = 0; t < treeCount; t++) {
             int tx = 3 + rnd.nextInt(Math.max(1, W - 6));
@@ -135,26 +137,172 @@ public class WorldGen {
             if (Math.abs(tx - mid) <= 2 && Math.abs(tz - mid) <= 2) continue;
             int groundY = heightMap[tz][tx];
             if (getBlk(blocks, tx, groundY, tz) != 1) continue;
+            byte above = getBlk(blocks, tx, groundY + 1, tz);
+            if (above != 0 && above != 46) continue;
 
             boolean isBirch = rnd.nextInt(3) == 0;
-            byte logId = isBirch ? (byte) 6 : (byte) 4;
-            byte leafId = isBirch ? (byte) 7 : (byte) 5;
+            placeTree(blocks, rnd, tx, groundY, tz, isBirch);
+            if (!isBirch) oakCount++;
+        }
 
-            int baseY = groundY + 1;
-            int trunkH = 4 + rnd.nextInt(2);
-            for (int y = baseY + trunkH - 2; y <= baseY + trunkH + 1 && y < H; y++) {
-                int rad = (y >= baseY + trunkH) ? 1 : 2;
-                for (int dz = -rad; dz <= rad; dz++) {
-                    for (int dx = -rad; dx <= rad; dx++) {
-                        if (Math.abs(dx) == 2 && Math.abs(dz) == 2 && rnd.nextInt(2) == 0) continue;
-                        byte cur = getBlk(blocks, tx + dx, y, tz + dz);
-                        if (cur == 0 || cur == 46) setBlk(blocks, tx + dx, y, tz + dz, leafId);
-                    }
+        // Гарантируем минимум 2 дуба независимо от размера мира и генерации реки
+        if (oakCount < 2) {
+            oakCount = ensureMinimumOaks(blocks, heightMap, rnd, mid, waterLevel, oakCount, 2);
+        }
+    }
+
+    private static void placeTree(byte[] blocks, Random rnd, int tx, int groundY, int tz, boolean isBirch) {
+        byte logId = isBirch ? (byte) 6 : (byte) 4;
+        byte leafId = isBirch ? (byte) 7 : (byte) 5;
+
+        int baseY = groundY + 1;
+        int trunkH = 4 + rnd.nextInt(2);
+        for (int y = baseY + trunkH - 2; y <= baseY + trunkH + 1 && y < H; y++) {
+            int rad = (y >= baseY + trunkH) ? 1 : 2;
+            for (int dz = -rad; dz <= rad; dz++) {
+                for (int dx = -rad; dx <= rad; dx++) {
+                    if (Math.abs(dx) == 2 && Math.abs(dz) == 2 && rnd.nextInt(2) == 0) continue;
+                    byte cur = getBlk(blocks, tx + dx, y, tz + dz);
+                    if (cur == 0 || cur == 46) setBlk(blocks, tx + dx, y, tz + dz, leafId);
                 }
             }
-            for (int y = baseY; y < baseY + trunkH && y < H; y++) {
-                setBlk(blocks, tx, y, tz, logId);
+        }
+        for (int y = baseY; y < baseY + trunkH && y < H; y++) {
+            setBlk(blocks, tx, y, tz, logId);
+        }
+    }
+
+    private static boolean hasLogNearby(byte[] blocks, int x, int y, int z, int radius) {
+        for (int dz = -radius; dz <= radius; dz++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                byte b = getBlk(blocks, x + dx, y, z + dz);
+                if (b == 4 || b == 6) return true;
             }
+        }
+        return false;
+    }
+
+    private static int ensureMinimumOaks(byte[] blocks, int[][] heightMap, Random rnd,
+                                           int mid, int waterLevel, int oakCount, int minOaks) {
+        int startX = rnd.nextInt(Math.max(1, W));
+        int startZ = rnd.nextInt(Math.max(1, D));
+
+        // Проход 1: трава подальше от спавна и без соседних деревьев
+        for (int pass = 0; pass < 2 && oakCount < minOaks; pass++) {
+            int minMidDist = (pass == 0) ? 2 : 1;
+            int logGap = (pass == 0) ? 2 : 1;
+            int margin = (pass == 0 && W >= 10 && D >= 10) ? 2 : 1;
+            for (int oz = 0; oz < D && oakCount < minOaks; oz++) {
+                int tz = (startZ + oz) % D;
+                if (tz < margin || tz >= D - margin) continue;
+                for (int ox = 0; ox < W && oakCount < minOaks; ox++) {
+                    int tx = (startX + ox) % W;
+                    if (tx < margin || tx >= W - margin) continue;
+                    if (Math.abs(tx - mid) < minMidDist && Math.abs(tz - mid) < minMidDist) continue;
+                    int groundY = heightMap[tz][tx];
+                    if (getBlk(blocks, tx, groundY, tz) != 1) continue;
+                    byte above = getBlk(blocks, tx, groundY + 1, tz);
+                    if (above != 0 && above != 46) continue;
+                    if (hasLogNearby(blocks, tx, groundY + 1, tz, logGap)) continue;
+                    placeTree(blocks, rnd, tx, groundY, tz, false);
+                    oakCount++;
+                }
+            }
+        }
+
+        // Проход 3: крайний случай для очень маленького мира, залитого рекой
+        int[][] fallbacks = {
+            {1, 1}, {W - 2, D - 2}, {1, D - 2}, {W - 2, 1}
+        };
+        for (int i = 0; i < fallbacks.length && oakCount < minOaks; i++) {
+            int tx = fallbacks[i][0];
+            int tz = fallbacks[i][1];
+            if (tx < 0 || tx >= W || tz < 0 || tz >= D) continue;
+            if (tx == mid && tz == mid) continue;
+            int groundY = Math.max(waterLevel + 1, heightMap[tz][tx]);
+            if (hasLogNearby(blocks, tx, groundY + 1, tz, 1)) continue;
+            if (getBlk(blocks, tx, groundY, tz) != 1) {
+                setBlk(blocks, tx, groundY - 1, tz, (byte) 2);
+                setBlk(blocks, tx, groundY, tz, (byte) 1);
+                heightMap[tz][tx] = groundY;
+                for (int y = groundY + 1; y < H; y++) setBlk(blocks, tx, y, tz, (byte) 0);
+            }
+            placeTree(blocks, rnd, tx, groundY, tz, false);
+            oakCount++;
+        }
+        return oakCount;
+    }
+
+    private static void buildEndPortalRoom(byte[] blocks, Random rnd) {
+        if (W < 8 || D < 8) return;
+        boolean spacious = (W >= 14 && D >= 14);
+        int outerW = spacious ? 9 : 7;
+        int outerD = spacious ? 9 : 7;
+        int pad = spacious ? 2 : 1;
+
+        int minX = (W > outerW + 2) ? 1 : 0;
+        int minZ = (D > outerD + 2) ? 1 : 0;
+        int maxSpanX = Math.max(1, W - outerW - minX * 2 + 1);
+        int maxSpanZ = Math.max(1, D - outerD - minZ * 2 + 1);
+        int rx0 = minX + rnd.nextInt(maxSpanX);
+        int rz0 = minZ + rnd.nextInt(maxSpanZ);
+        int rx1 = rx0 + outerW - 1;
+        int rz1 = rz0 + outerD - 1;
+
+        int floorY = 3;
+        int frameY = 4;
+        int ceilY = 8;
+
+        int px0 = rx0 + pad;
+        int pz0 = rz0 + pad;
+
+        // 1. Основание, пол, стены, потолок и воздух внутри комнаты
+        for (int z = rz0; z <= rz1; z++) {
+            for (int x = rx0; x <= rx1; x++) {
+                boolean isWall = (x == rx0 || x == rx1 || z == rz0 || z == rz1);
+                setBlk(blocks, x, floorY - 1, z, (byte) 3); // Каменная подушка под комнатой и лавой
+                setBlk(blocks, x, floorY, z, (byte) 12);    // Пол из булыжника
+                setBlk(blocks, x, ceilY, z, (byte) 12);     // Потолок из булыжника
+                for (int y = frameY; y < ceilY; y++) {
+                    setBlk(blocks, x, y, z, isWall ? (byte) 12 : (byte) 0);
+                }
+            }
+        }
+
+        // 2. Озеро лавы 3x3 прямо под отверстием портала
+        for (int dz = 1; dz <= 3; dz++) {
+            for (int dx = 1; dx <= 3; dx++) {
+                setBlk(blocks, px0 + dx, floorY, pz0 + dz, (byte) 32);
+            }
+        }
+
+        // 3. Рамка портала Энда 5x5 (12 блоков, углы пустые)
+        int eyesPlaced = 0;
+        for (int i = 1; i <= 3; i++) {
+            int[][] ringCoords = {
+                {px0 + i, pz0},
+                {px0 + i, pz0 + 4},
+                {px0, pz0 + i},
+                {px0 + 4, pz0 + i}
+            };
+            for (int k = 0; k < 4; k++) {
+                boolean hasEye = (eyesPlaced < 2 && rnd.nextInt(10) == 0);
+                if (hasEye) eyesPlaced++;
+                setBlk(blocks, ringCoords[k][0], frameY, ringCoords[k][1], hasEye ? (byte) 68 : (byte) 67);
+            }
+        }
+
+        // 4. Факелы по углам комнаты для атмосферы и видимости
+        if (spacious) {
+            setBlk(blocks, rx0 + 1, frameY, rz0 + 1, (byte) 47);
+            setBlk(blocks, rx1 - 1, frameY, rz0 + 1, (byte) 47);
+            setBlk(blocks, rx0 + 1, frameY, rz1 - 1, (byte) 47);
+            setBlk(blocks, rx1 - 1, frameY, rz1 - 1, (byte) 47);
+        } else {
+            setBlk(blocks, px0, frameY, pz0, (byte) 47);
+            setBlk(blocks, px0 + 4, frameY, pz0, (byte) 47);
+            setBlk(blocks, px0, frameY, pz0 + 4, (byte) 47);
+            setBlk(blocks, px0 + 4, frameY, pz0 + 4, (byte) 47);
         }
     }
 
@@ -258,7 +406,7 @@ public class WorldGen {
                 try { count = Integer.parseInt(token.substring(colon + 1).trim()); } catch (Exception e) {}
                 byte id = (byte) getItemIdByName(name);
                 for (int layer = 0; layer < count && currentY < H; layer++, currentY++) {
-                    if (id > 0 && id <= 51) {
+                    if (id > 0 && id <= 69) {
                         for (int z = 0; z < D; z++)
                             for (int x = 0; x < W; x++)
                                 blocks[(currentY * D + z) * W + x] = id;
@@ -335,6 +483,10 @@ public class WorldGen {
         if (name.equals("end_stone")) return 63;
         if (name.equals("spawner")) return 64;
         if (name.equals("oak_sapling") || name.equals("sapling")) return 65;
+        if (name.equals("cobweb") || name.equals("web") || name.equals("паутина")) return 66;
+        if (name.equals("end_portal_frame")) return 67;
+        if (name.equals("end_portal_frame_eye")) return 68;
+        if (name.equals("end_portal")) return 69;
         if (name.equals("stick")) return 101;
         if (name.equals("spawn_chicken")) return 102;
         if (name.equals("wood_axe")) return 103;
@@ -416,6 +568,7 @@ public class WorldGen {
         if (name.equals("gold_ingot")) return 187;
         if (name.equals("raw_gold")) return 188;
         if (name.equals("spawn_magma")) return 190;
+        if (name.equals("end_crystal") || name.equals("crystal") || name.equals("ender_crystal") || name.equals("кристалл")) return 191;
         return 0;
     }
 
@@ -489,5 +642,75 @@ public class WorldGen {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    public static void savePlayerData(String name, int[] invItem, int[] invCount, int[] armorItem,
+                                      int selectedSlot, boolean keepInventory, int maxEntities) {
+        if (name == null || invItem == null || invCount == null || armorItem == null) return;
+        String rsName = "p_" + name;
+        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
+        try {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            baos.write(0xFB);
+            baos.write(1);
+            baos.write(selectedSlot & 0xFF);
+            baos.write(keepInventory ? 1 : 0);
+            baos.write((maxEntities >> 8) & 0xFF);
+            baos.write(maxEntities & 0xFF);
+            for (int i = 0; i < 30; i++) {
+                int id = invItem[i];
+                int cnt = invCount[i];
+                if (id < 0 || cnt <= 0) { id = 0; cnt = 0; }
+                baos.write((id >> 8) & 0xFF);
+                baos.write(id & 0xFF);
+                baos.write(cnt & 0xFF);
+            }
+            for (int i = 0; i < 4; i++) {
+                int aid = armorItem[i];
+                if (aid < 0) aid = 0;
+                baos.write((aid >> 8) & 0xFF);
+                baos.write(aid & 0xFF);
+            }
+            byte[] packed = baos.toByteArray();
+            RecordStore rs = RecordStore.openRecordStore(rsName, true);
+            rs.addRecord(packed, 0, packed.length);
+            rs.closeRecordStore();
+        } catch (Exception e) {}
+    }
+
+    public static int[] loadPlayerData(String name, int[] invItem, int[] invCount, int[] armorItem) {
+        if (name == null || invItem == null || invCount == null || armorItem == null) return null;
+        try {
+            RecordStore rs = RecordStore.openRecordStore("p_" + name, false);
+            byte[] packed = rs.getRecord(1);
+            rs.closeRecordStore();
+            if (packed == null || packed.length < 104) return null;
+            if ((packed[0] & 0xFF) != 0xFB || (packed[1] & 0xFF) != 1) return null;
+            int selectedSlot = packed[2] & 0xFF;
+            int keepInv = packed[3] & 0xFF;
+            int maxEnt = ((packed[4] & 0xFF) << 8) | (packed[5] & 0xFF);
+            int pos = 6;
+            for (int i = 0; i < 30; i++) {
+                int id = ((packed[pos] & 0xFF) << 8) | (packed[pos + 1] & 0xFF);
+                int cnt = packed[pos + 2] & 0xFF;
+                pos += 3;
+                if (id <= 0 || cnt <= 0) { id = 0; cnt = 0; }
+                invItem[i] = id;
+                invCount[i] = cnt;
+            }
+            for (int i = 0; i < 4; i++) {
+                int aid = ((packed[pos] & 0xFF) << 8) | (packed[pos + 1] & 0xFF);
+                pos += 2;
+                armorItem[i] = aid > 0 ? aid : 0;
+            }
+            return new int[]{selectedSlot, keepInv, maxEnt};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void deletePlayerData(String name) {
+        if (name == null) return;
+        try { RecordStore.deleteRecordStore("p_" + name); } catch (Exception e) {}
     }
 }
