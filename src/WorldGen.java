@@ -426,149 +426,66 @@ public class WorldGen {
             blocks[(y * D + z) * W + x] = id;
     }
 
+    // Единственная таблица имён/ID (общая с автодополнением ChatSystem):
+    // префикс '!' => кол-во по умолчанию 1 в /give, '*' => алиас (скрыт из автодополнения)
+    public static final String ITEM_TABLE =
+        "grass=1;dirt=2;stone=3;log=4;leaves=5;birch_log=6;birch_leaves=7;furnace=8;diamond_ore=9;iron_ore=10;" +
+        "coal_ore=11;cobblestone=12;planks=13;sand=14;birch_planks=15;workbench=16;iron_block=17;water=18;chest=19;" +
+        "gravel=21;bricks=22;clay=23;diamond_block=24;farmland=25;farmland_wet=26;sandstone=27;smooth_sandstone=28;" +
+        "bedrock=29;obsidian=30;netherrack=31;lava=32;wheat_stage1=40;wheat_stage2=41;wheat_stage3=42;wheat_crop=43;" +
+        "fire=44;glass=45;tall_grass=46;torch=47;cactus=48;door=49;ladder=50;portal=51;nether_bricks=53;" +
+        "chiseled_nether_bricks=54;cracked_nether_bricks=55;nether_gold_ore=56;raw_gold_block=57;raw_iron_block=58;" +
+        "nether_quartz_ore=59;quartz_block=60;quartz_pillar=61;quartz_bricks=62;end_stone=63;spawner=64;" +
+        "oak_sapling=65;cobweb=66;end_portal_frame=67;end_portal_frame_eye=68;end_portal=69;stick=101;string=162;" +
+        "feather=109;porkchop=117;cooked_porkchop=125;chicken=133;cooked_chicken=134;apple=138;golden_apple=165;" +
+        "bread=149;wheat=150;seeds=151;rotten_flesh=139;bone=155;arrow=147;!bow=148;!flint_and_steel=152;flint=153;" +
+        "clay_ball=140;brick=154;coal=135;charcoal=122;raw_iron=142;iron_nugget=141;iron_ingot=136;raw_gold=188;" +
+        "gold_nugget=186;gold_ingot=187;diamond=130;nether_quartz=163;blaze_rod=174;blaze_powder=175;ender_pearl=176;" +
+        "ender_eye=177;magma_cream=178;!bucket=114;!water_bucket=106;!lava_bucket=164;!wood_sword=120;" +
+        "!wood_pickaxe=111;!wood_axe=103;!wood_shovel=112;!wood_hoe=104;!stone_sword=126;!stone_pickaxe=127;" +
+        "!stone_axe=119;!stone_shovel=118;!stone_hoe=128;!iron_sword=137;!iron_pickaxe=121;!iron_axe=105;" +
+        "!iron_shovel=129;!iron_hoe=113;!golden_sword=181;!golden_pickaxe=183;!golden_axe=185;!golden_shovel=182;" +
+        "!golden_hoe=184;!diamond_sword=115;!diamond_pickaxe=123;!diamond_axe=131;!diamond_shovel=124;" +
+        "!diamond_hoe=132;!iron_helmet=146;!iron_chestplate=145;!iron_leggings=144;!iron_boots=143;" +
+        "!golden_helmet=166;!golden_chestplate=160;!golden_leggings=170;!golden_boots=180;!diamond_helmet=156;" +
+        "!diamond_chestplate=108;!diamond_leggings=107;!diamond_boots=116;spawn_chicken=102;spawn_pig=110;" +
+        "spawn_zombie=171;spawn_skeleton=172;spawn_blaze=173;spawn_magma=190;end_crystal=191;" +
+        "*wood=4;*birch=6;*cobble=12;*crafting_table=16;*sapling=65;*web=66;*паутина=66;" +
+        "*gold_chestplate=160;*gold_helmet=166;*gold_leggings=170;*gold_boots=180;*gold_sword=181;" +
+        "*gold_shovel=182;*gold_pickaxe=183;*gold_hoe=184;*gold_axe=185;*crystal=191;*ender_crystal=191;*кристалл=191";
+
+    public static String[] splitChar(String s, char sep) {
+        int count = 1;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == sep) count++;
+        }
+        String[] res = new String[count];
+        int start = 0, idx = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == sep) {
+                res[idx++] = s.substring(start, i);
+                start = i + 1;
+            }
+        }
+        res[idx] = s.substring(start);
+        return res;
+    }
+
     public static int getItemIdByName(String name) {
-        if (name.equals("grass")) return 1;
-        if (name.equals("dirt")) return 2;
-        if (name.equals("stone")) return 3;
-        if (name.equals("wood") || name.equals("log")) return 4;
-        if (name.equals("leaves")) return 5;
-        if (name.equals("birch_log") || name.equals("birch")) return 6;
-        if (name.equals("birch_leaves")) return 7;
-        if (name.equals("furnace")) return 8;
-        if (name.equals("diamond_ore")) return 9;
-        if (name.equals("iron_ore")) return 10;
-        if (name.equals("coal_ore")) return 11;
-        if (name.equals("cobble") || name.equals("cobblestone")) return 12;
-        if (name.equals("planks")) return 13;
-        if (name.equals("sand")) return 14;
-        if (name.equals("birch_planks")) return 15;
-        if (name.equals("crafting_table") || name.equals("workbench")) return 16;
-        if (name.equals("iron_block")) return 17;
-        if (name.equals("water")) return 18;
-        if (name.equals("chest")) return 19;
-        if (name.equals("gravel")) return 21;
-        if (name.equals("bricks")) return 22;
-        if (name.equals("clay")) return 23;
-        if (name.equals("diamond_block")) return 24;
-        if (name.equals("farmland")) return 25;
-        if (name.equals("farmland_wet")) return 26;
-        if (name.equals("sandstone")) return 27;
-        if (name.equals("smooth_sandstone")) return 28;
-        if (name.equals("bedrock")) return 29;
-        if (name.equals("obsidian")) return 30;
-        if (name.equals("netherrack")) return 31;
-        if (name.equals("lava")) return 32;
-        if (name.equals("fire")) return 44;
-        if (name.equals("glass")) return 45;
-        if (name.equals("tall_grass")) return 46;
-        if (name.equals("torch")) return 47;
-        if (name.equals("cactus")) return 48;
-        if (name.equals("door")) return 49;
-        if (name.equals("ladder")) return 50;
-        if (name.equals("portal")) return 51;
-        if (name.equals("wheat_stage1")) return 40;
-        if (name.equals("wheat_stage2")) return 41;
-        if (name.equals("wheat_stage3")) return 42;
-        if (name.equals("wheat_crop")) return 43;
-        if (name.equals("nether_bricks")) return 53;
-        if (name.equals("chiseled_nether_bricks")) return 54;
-        if (name.equals("cracked_nether_bricks")) return 55;
-        if (name.equals("nether_gold_ore")) return 56;
-        if (name.equals("raw_gold_block")) return 57;
-        if (name.equals("raw_iron_block")) return 58;
-        if (name.equals("nether_quartz_ore")) return 59;
-        if (name.equals("quartz_block")) return 60;
-        if (name.equals("quartz_pillar")) return 61;
-        if (name.equals("quartz_bricks")) return 62;
-        if (name.equals("end_stone")) return 63;
-        if (name.equals("spawner")) return 64;
-        if (name.equals("oak_sapling") || name.equals("sapling")) return 65;
-        if (name.equals("cobweb") || name.equals("web") || name.equals("паутина")) return 66;
-        if (name.equals("end_portal_frame")) return 67;
-        if (name.equals("end_portal_frame_eye")) return 68;
-        if (name.equals("end_portal")) return 69;
-        if (name.equals("stick")) return 101;
-        if (name.equals("spawn_chicken")) return 102;
-        if (name.equals("wood_axe")) return 103;
-        if (name.equals("wood_hoe")) return 104;
-        if (name.equals("iron_axe")) return 105;
-        if (name.equals("water_bucket")) return 106;
-        if (name.equals("diamond_leggings")) return 107;
-        if (name.equals("diamond_chestplate")) return 108;
-        if (name.equals("feather")) return 109;
-        if (name.equals("spawn_pig")) return 110;
-        if (name.equals("wood_pickaxe")) return 111;
-        if (name.equals("wood_shovel")) return 112;
-        if (name.equals("iron_hoe")) return 113;
-        if (name.equals("bucket")) return 114;
-        if (name.equals("diamond_sword")) return 115;
-        if (name.equals("diamond_boots")) return 116;
-        if (name.equals("porkchop")) return 117;
-        if (name.equals("stone_shovel")) return 118;
-        if (name.equals("stone_axe")) return 119;
-        if (name.equals("wood_sword")) return 120;
-        if (name.equals("iron_pickaxe")) return 121;
-        if (name.equals("charcoal")) return 122;
-        if (name.equals("diamond_pickaxe")) return 123;
-        if (name.equals("diamond_shovel")) return 124;
-        if (name.equals("cooked_porkchop")) return 125;
-        if (name.equals("stone_sword")) return 126;
-        if (name.equals("stone_pickaxe")) return 127;
-        if (name.equals("stone_hoe")) return 128;
-        if (name.equals("iron_shovel")) return 129;
-        if (name.equals("diamond")) return 130;
-        if (name.equals("diamond_axe")) return 131;
-        if (name.equals("diamond_hoe")) return 132;
-        if (name.equals("chicken")) return 133;
-        if (name.equals("cooked_chicken")) return 134;
-        if (name.equals("coal")) return 135;
-        if (name.equals("iron_ingot")) return 136;
-        if (name.equals("iron_sword")) return 137;
-        if (name.equals("apple")) return 138;
-        if (name.equals("rotten_flesh")) return 139;
-        if (name.equals("clay_ball")) return 140;
-        if (name.equals("iron_nugget")) return 141;
-        if (name.equals("raw_iron")) return 142;
-        if (name.equals("iron_boots")) return 143;
-        if (name.equals("iron_leggings")) return 144;
-        if (name.equals("iron_chestplate")) return 145;
-        if (name.equals("iron_helmet")) return 146;
-        if (name.equals("arrow")) return 147;
-        if (name.equals("bow")) return 148;
-        if (name.equals("bread")) return 149;
-        if (name.equals("wheat")) return 150;
-        if (name.equals("seeds")) return 151;
-        if (name.equals("flint_and_steel")) return 152;
-        if (name.equals("flint")) return 153;
-        if (name.equals("brick")) return 154;
-        if (name.equals("bone")) return 155;
-        if (name.equals("diamond_helmet")) return 156;
-        if (name.equals("golden_chestplate") || name.equals("gold_chestplate")) return 160;
-        if (name.equals("string")) return 162;
-        if (name.equals("nether_quartz")) return 163;
-        if (name.equals("lava_bucket")) return 164;
-        if (name.equals("golden_apple")) return 165;
-        if (name.equals("golden_helmet") || name.equals("gold_helmet")) return 166;
-        if (name.equals("golden_leggings") || name.equals("gold_leggings")) return 170;
-        if (name.equals("spawn_zombie")) return 171;
-        if (name.equals("spawn_skeleton")) return 172;
-        if (name.equals("spawn_blaze")) return 173;
-        if (name.equals("blaze_rod")) return 174;
-        if (name.equals("blaze_powder")) return 175;
-        if (name.equals("ender_pearl")) return 176;
-        if (name.equals("ender_eye")) return 177;
-        if (name.equals("magma_cream")) return 178;
-        if (name.equals("golden_boots") || name.equals("gold_boots")) return 180;
-        if (name.equals("golden_sword") || name.equals("gold_sword")) return 181;
-        if (name.equals("golden_shovel") || name.equals("gold_shovel")) return 182;
-        if (name.equals("golden_pickaxe") || name.equals("gold_pickaxe")) return 183;
-        if (name.equals("golden_hoe") || name.equals("gold_hoe")) return 184;
-        if (name.equals("golden_axe") || name.equals("gold_axe")) return 185;
-        if (name.equals("gold_nugget")) return 186;
-        if (name.equals("gold_ingot")) return 187;
-        if (name.equals("raw_gold")) return 188;
-        if (name.equals("spawn_magma")) return 190;
-        if (name.equals("end_crystal") || name.equals("crystal") || name.equals("ender_crystal") || name.equals("кристалл")) return 191;
+        int len = ITEM_TABLE.length();
+        int start = 0;
+        while (start < len) {
+            int eq = ITEM_TABLE.indexOf('=', start);
+            int end = ITEM_TABLE.indexOf(';', eq + 1);
+            if (end == -1) end = len;
+            int ns = start;
+            char first = ITEM_TABLE.charAt(ns);
+            if (first == '!' || first == '*') ns++;
+            if (end > eq + 1 && eq - ns == name.length() && ITEM_TABLE.substring(ns, eq).equals(name)) {
+                return Integer.parseInt(ITEM_TABLE.substring(eq + 1, end));
+            }
+            start = end + 1;
+        }
         return 0;
     }
 

@@ -1,54 +1,11 @@
 import java.util.Vector;
 
 public class ChatSystem {
-    public static final String[] SUGGESTIONS = {
-        "/gm 0", "/gm 1", "/gm s", "/gm c",
-        "/time set 0", "/time set 6000", "/time set 13000", "/time set 18000",
-        "/gamerule entitycount 20", "/gamerule entitycount 64",
-        "/gamerule keepinventory true", "/gamerule keepinventory false",
-        "/summon chicken 1", "/summon pig 1", "/summon zombie 1",
-        "/summon skeleton 1", "/summon blaze 1", "/summon magma 1",
-        "/summon enderman 1", "/summon spider 1", "/summon crystal 1", "/summon dragon 1",
-        "/give grass 64", "/give dirt 64", "/give stone 64", "/give log 64", "/give leaves 64",
-        "/give birch_log 64", "/give birch_leaves 64", "/give furnace 64",
-        "/give diamond_ore 64", "/give iron_ore 64", "/give coal_ore 64",
-        "/give cobblestone 64", "/give planks 64", "/give sand 64", "/give birch_planks 64",
-        "/give workbench 64", "/give iron_block 64", "/give water 64", "/give chest 64",
-        "/give gravel 64", "/give bricks 64", "/give clay 64", "/give diamond_block 64",
-        "/give farmland 64", "/give farmland_wet 64", "/give sandstone 64",
-        "/give smooth_sandstone 64", "/give bedrock 64", "/give obsidian 64",
-        "/give netherrack 64", "/give lava 64",
-        "/give wheat_stage1 64", "/give wheat_stage2 64", "/give wheat_stage3 64", "/give wheat_crop 64",
-        "/give fire 64", "/give glass 64", "/give tall_grass 64", "/give torch 64",
-        "/give cactus 64", "/give door 64", "/give ladder 64", "/give portal 64",
-        "/give nether_bricks 64", "/give chiseled_nether_bricks 64", "/give cracked_nether_bricks 64",
-        "/give nether_gold_ore 64", "/give raw_gold_block 64", "/give raw_iron_block 64",
-        "/give nether_quartz_ore 64", "/give quartz_block 64", "/give quartz_pillar 64",
-        "/give quartz_bricks 64", "/give end_stone 64", "/give spawner 64", "/give oak_sapling 64", "/give cobweb 64",
-        "/give end_portal_frame 64", "/give end_portal_frame_eye 64", "/give end_portal 64",
-        "/give stick 64", "/give string 64", "/give feather 64", "/give porkchop 64", "/give cooked_porkchop 64",
-        "/give chicken 64", "/give cooked_chicken 64", "/give apple 64", "/give golden_apple 64",
-        "/give bread 64", "/give wheat 64", "/give seeds 64", "/give rotten_flesh 64",
-        "/give bone 64", "/give arrow 64", "/give bow 1", "/give flint_and_steel 1",
-        "/give flint 64", "/give clay_ball 64", "/give brick 64",
-        "/give coal 64", "/give charcoal 64", "/give raw_iron 64", "/give iron_nugget 64",
-        "/give iron_ingot 64", "/give raw_gold 64", "/give gold_nugget 64", "/give gold_ingot 64",
-        "/give diamond 64", "/give nether_quartz 64",
-        "/give blaze_rod 64", "/give blaze_powder 64", "/give ender_pearl 64",
-        "/give ender_eye 64", "/give magma_cream 64",
-        "/give bucket 1", "/give water_bucket 1", "/give lava_bucket 1",
-        "/give wood_sword 1", "/give wood_pickaxe 1", "/give wood_axe 1", "/give wood_shovel 1", "/give wood_hoe 1",
-        "/give stone_sword 1", "/give stone_pickaxe 1", "/give stone_axe 1", "/give stone_shovel 1", "/give stone_hoe 1",
-        "/give iron_sword 1", "/give iron_pickaxe 1", "/give iron_axe 1", "/give iron_shovel 1", "/give iron_hoe 1",
-        "/give golden_sword 1", "/give golden_pickaxe 1", "/give golden_axe 1", "/give golden_shovel 1", "/give golden_hoe 1",
-        "/give diamond_sword 1", "/give diamond_pickaxe 1", "/give diamond_axe 1", "/give diamond_shovel 1", "/give diamond_hoe 1",
-        "/give iron_helmet 1", "/give iron_chestplate 1", "/give iron_leggings 1", "/give iron_boots 1",
-        "/give golden_helmet 1", "/give golden_chestplate 1", "/give golden_leggings 1", "/give golden_boots 1",
-        "/give diamond_helmet 1", "/give diamond_chestplate 1", "/give diamond_leggings 1", "/give diamond_boots 1",
-        "/give spawn_chicken 64", "/give spawn_pig 64", "/give spawn_zombie 64",
-        "/give spawn_skeleton 64", "/give spawn_blaze 64", "/give spawn_magma 64",
-        "/give end_crystal 64"
-    };
+    private static final String NON_GIVE =
+        "/gm 0;/gm 1;/gm s;/gm c;/time set 0;/time set 6000;/time set 13000;/time set 18000;" +
+        "/gamerule entitycount 20;/gamerule entitycount 64;/gamerule keepinventory true;/gamerule keepinventory false;" +
+        "/summon chicken 1;/summon pig 1;/summon zombie 1;/summon skeleton 1;/summon blaze 1;/summon magma 1;" +
+        "/summon enderman 1;/summon spider 1;/summon crystal 1;/summon dragon 1";
 
     public Vector log = new Vector();
     public String draft = "";
@@ -64,8 +21,24 @@ public class ChatSystem {
         Vector res = new Vector();
         if (!draft.startsWith("/")) return res;
         String low = draft.toLowerCase();
-        for (int i = 0; i < SUGGESTIONS.length; i++) {
-            if (SUGGESTIONS[i].startsWith(low)) res.addElement(SUGGESTIONS[i]);
+        String[] cmds = WorldGen.splitChar(NON_GIVE, ';');
+        for (int i = 0; i < cmds.length; i++) {
+            if (cmds[i].startsWith(low)) res.addElement(cmds[i]);
+        }
+        String tbl = WorldGen.ITEM_TABLE;
+        int len = tbl.length(), start = 0;
+        while (start < len) {
+            int eq = tbl.indexOf('=', start);
+            int end = tbl.indexOf(';', eq + 1);
+            if (end == -1) end = len;
+            char first = tbl.charAt(start);
+            if (first != '*') {
+                boolean single = (first == '!');
+                String nm = tbl.substring(single ? start + 1 : start, eq);
+                String cand = "/give " + nm + (single ? " 1" : " 64");
+                if (cand.startsWith(low)) res.addElement(cand);
+            }
+            start = end + 1;
         }
         return res;
     }

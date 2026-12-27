@@ -456,14 +456,12 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
         int outId = 0, outCnt = 0;
-        if (nonEmpty == 1 && singleItem == 4) { outId = 13; outCnt = 4; }
-        else if (nonEmpty == 1 && singleItem == 6) { outId = 15; outCnt = 4; }
-        else if (nonEmpty == 1 && singleItem == 17) { outId = 136; outCnt = 9; }
-        else if (nonEmpty == 1 && singleItem == 24) { outId = 130; outCnt = 9; }
-        else if (nonEmpty == 1 && singleItem == 136) { outId = 141; outCnt = 9; }
-        else if (nonEmpty == 1 && singleItem == 187) { outId = 186; outCnt = 9; } // 1 Золотой слиток -> 9 самородков
-        else if (nonEmpty == 1 && singleItem == 174) { outId = 175; outCnt = 2; } // 1 Огн. стержень -> 2 огн. порошка
-        else if (nonEmpty == 2 && planks == 2) {
+        if (nonEmpty == 1) {
+            int[] s1 = { 4,13,4, 6,15,4, 17,136,9, 24,130,9, 136,141,9, 187,186,9, 174,175,2 };
+            for (int i = 0; i < s1.length; i += 3) {
+                if (singleItem == s1[i]) { outId = s1[i + 1]; outCnt = s1[i + 2]; break; }
+            }
+        } else if (nonEmpty == 2 && planks == 2) {
             if (w == 2 && ((isPlank(g[0]) && isPlank(g[2])) || (isPlank(g[1]) && isPlank(g[3])))) { outId = 101; outCnt = 4; }
             else if (w == 3) {
                 for (int c = 0; c < 3; c++)
@@ -478,16 +476,11 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (isPlank(g[p]) && isPlank(g[p + 1]) && isPlank(g[p + 3]) && isPlank(g[p + 4])) { outId = 16; outCnt = 1; break; }
                 }
             }
-        } else if (nonEmpty == 4 && singleItem == 14) {
-            if (w == 2) { outId = 27; outCnt = 1; } // 4 песка -> Песчаник
-        } else if (nonEmpty == 4 && singleItem == 27) {
-            if (w == 2) { outId = 28; outCnt = 4; } // 4 песчаника -> Гладкий песчаник
-        } else if (nonEmpty == 4 && singleItem == 154) {
-            if (w == 2) { outId = 22; outCnt = 1; } // 4 кирпича -> Кирпичи
-        } else if (nonEmpty == 4 && singleItem == 140) {
-            if (w == 2) { outId = 23; outCnt = 1; } // 4 комка глины -> Глина
-        } else if (nonEmpty == 4 && singleItem == 163) {
-            if (w == 2) { outId = 60; outCnt = 1; } // 4 незер-кварца -> Кварцевый блок
+        } else if (nonEmpty == 4 && w == 2) {
+            int[] q = { 14,27,1, 27,28,4, 154,22,1, 140,23,1, 163,60,1 };
+            for (int i = 0; i < q.length; i += 3) {
+                if (singleItem == q[i]) { outId = q[i + 1]; outCnt = q[i + 2]; break; }
+            }
         } else if (nonEmpty == 2 && ((g[0] == 135 || g[0] == 122) && g[2] == 101 && w == 2)) {
             outId = 47; outCnt = 4; // Уголь + палка -> 4 факела
         } else if (nonEmpty == 2 && ((g[0] == 136 && g[1] == 153) || (g[0] == 153 && g[1] == 136))) {
@@ -498,62 +491,58 @@ public class GameCanvas extends Canvas implements Runnable {
             if (nonEmpty == 9 && iron == 9) { outId = 17; outCnt = 1; }
             else if (nonEmpty == 9 && diamond == 9) { outId = 24; outCnt = 1; }
             else if (nonEmpty == 9 && nugget == 9) { outId = 136; outCnt = 1; }
-            else if (nonEmpty == 9 && goldNug == 9) { outId = 187; outCnt = 1; } // 9 золотых самородков -> Золотой слиток
-            else if (nonEmpty == 9 && goldNug == 8 && g[4] == 138) { outId = 165; outCnt = 1; } // Яблоко + 8 золотых самородков -> Золотое яблоко
+            else if (nonEmpty == 9 && goldNug == 9) { outId = 187; outCnt = 1; }
+            else if (nonEmpty == 9 && goldNug == 8 && g[4] == 138) { outId = 165; outCnt = 1; }
             else if (nonEmpty == 8 && cobble == 8 && g[4] == 0) { outId = 8; outCnt = 1; }
             else if (nonEmpty == 8 && planks == 8 && g[4] == 0) { outId = 19; outCnt = 1; }
-            else if (nonEmpty == 3 && g[3] == 150 && g[4] == 150 && g[5] == 150) { outId = 149; outCnt = 1; } // 3 пшеницы -> Хлеб
-            else if (nonEmpty == 6 && planks == 6 && isPlank(g[0]) && isPlank(g[1]) && isPlank(g[3]) && isPlank(g[4]) && isPlank(g[6]) && isPlank(g[7])) { outId = 49; outCnt = 1; } // Дверь
-            else if (nonEmpty == 7 && g[0] == 101 && g[2] == 101 && g[3] == 101 && g[4] == 101 && g[5] == 101 && g[6] == 101 && g[8] == 101) { outId = 50; outCnt = 3; } // Лестница
-            else if (nonEmpty == 3 && iron == 3 && g[3] == 136 && g[5] == 136 && g[7] == 136) { outId = 114; outCnt = 1; } // Ведро
-            // Броня (железо 136 / алмазы 130 / золото 187)
-            else if (nonEmpty == 5 && iron == 5 && g[0] == 136 && g[1] == 136 && g[2] == 136 && g[3] == 136 && g[5] == 136) { outId = 146; outCnt = 1; }
-            else if (nonEmpty == 8 && iron == 8 && g[1] == 0) { outId = 145; outCnt = 1; }
-            else if (nonEmpty == 7 && iron == 7 && g[4] == 0 && g[7] == 0) { outId = 144; outCnt = 1; }
-            else if (nonEmpty == 4 && iron == 4 && g[3] == 136 && g[5] == 136 && g[6] == 136 && g[8] == 136) { outId = 143; outCnt = 1; }
-            else if (nonEmpty == 5 && diamond == 5 && g[0] == 130 && g[1] == 130 && g[2] == 130 && g[3] == 130 && g[5] == 130) { outId = 156; outCnt = 1; }
-            else if (nonEmpty == 8 && diamond == 8 && g[1] == 0) { outId = 108; outCnt = 1; }
-            else if (nonEmpty == 7 && diamond == 7 && g[4] == 0 && g[7] == 0) { outId = 107; outCnt = 1; }
-            else if (nonEmpty == 4 && diamond == 4 && g[3] == 130 && g[5] == 130 && g[6] == 130 && g[8] == 130) { outId = 116; outCnt = 1; }
-            else if (nonEmpty == 5 && gold == 5 && g[0] == 187 && g[1] == 187 && g[2] == 187 && g[3] == 187 && g[5] == 187) { outId = 166; outCnt = 1; }
-            else if (nonEmpty == 8 && gold == 8 && g[1] == 0) { outId = 160; outCnt = 1; }
-            else if (nonEmpty == 7 && gold == 7 && g[4] == 0 && g[7] == 0) { outId = 170; outCnt = 1; }
-            else if (nonEmpty == 4 && gold == 4 && g[3] == 187 && g[5] == 187 && g[6] == 187 && g[8] == 187) { outId = 180; outCnt = 1; }
-            // Инструменты и мечи (дерево / камень / железо / алмаз / золото)
-            else if (g[4] == 101 && g[7] == 101 && nonEmpty == 5) {
-                if (isPlank(g[0]) && isPlank(g[1]) && isPlank(g[2])) { outId = 111; outCnt = 1; }
-                else if (g[0] == 12 && g[1] == 12 && g[2] == 12) { outId = 127; outCnt = 1; }
-                else if (g[0] == 136 && g[1] == 136 && g[2] == 136) { outId = 121; outCnt = 1; }
-                else if (g[0] == 130 && g[1] == 130 && g[2] == 130) { outId = 123; outCnt = 1; }
-                else if (g[0] == 187 && g[1] == 187 && g[2] == 187) { outId = 183; outCnt = 1; }
-                else if (isPlank(g[0]) && isPlank(g[1]) && isPlank(g[3])) { outId = 103; outCnt = 1; }
-                else if (g[0] == 12 && g[1] == 12 && g[3] == 12) { outId = 119; outCnt = 1; }
-                else if (g[0] == 136 && g[1] == 136 && g[3] == 136) { outId = 105; outCnt = 1; }
-                else if (g[0] == 130 && g[1] == 130 && g[3] == 130) { outId = 131; outCnt = 1; }
-                else if (g[0] == 187 && g[1] == 187 && g[3] == 187) { outId = 185; outCnt = 1; }
-            } else if (g[4] == 101 && g[7] == 101 && nonEmpty == 3) {
-                if (isPlank(g[1])) { outId = 112; outCnt = 1; }
-                else if (g[1] == 12) { outId = 118; outCnt = 1; }
-                else if (g[1] == 136) { outId = 129; outCnt = 1; }
-                else if (g[1] == 130) { outId = 124; outCnt = 1; }
-                else if (g[1] == 187) { outId = 182; outCnt = 1; }
-            } else if (g[4] == 101 && g[7] == 101 && nonEmpty == 4) {
-                if (isPlank(g[0]) && isPlank(g[1])) { outId = 104; outCnt = 1; }
-                else if (g[0] == 12 && g[1] == 12) { outId = 128; outCnt = 1; }
-                else if (g[0] == 136 && g[1] == 136) { outId = 113; outCnt = 1; }
-                else if (g[0] == 130 && g[1] == 130) { outId = 132; outCnt = 1; }
-                else if (g[0] == 187 && g[1] == 187) { outId = 184; outCnt = 1; }
-            } else if (g[7] == 101 && nonEmpty == 3) {
-                if (isPlank(g[1]) && isPlank(g[4])) { outId = 120; outCnt = 1; }
-                else if (g[1] == 12 && g[4] == 12) { outId = 126; outCnt = 1; }
-                else if (g[1] == 136 && g[4] == 136) { outId = 137; outCnt = 1; }
-                else if (g[1] == 130 && g[4] == 130) { outId = 115; outCnt = 1; }
-                else if (g[1] == 187 && g[4] == 187) { outId = 181; outCnt = 1; }
-            }
-            // Лук (148) — 3 палки дугой + 3 нити (162) справа
+            else if (nonEmpty == 3 && g[3] == 150 && g[4] == 150 && g[5] == 150) { outId = 149; outCnt = 1; }
+            else if (nonEmpty == 6 && planks == 6 && isPlank(g[0]) && isPlank(g[1]) && isPlank(g[3]) && isPlank(g[4]) && isPlank(g[6]) && isPlank(g[7])) { outId = 49; outCnt = 1; }
+            else if (nonEmpty == 7 && g[0] == 101 && g[2] == 101 && g[3] == 101 && g[4] == 101 && g[5] == 101 && g[6] == 101 && g[8] == 101) { outId = 50; outCnt = 3; }
+            else if (nonEmpty == 3 && iron == 3 && g[3] == 136 && g[5] == 136 && g[7] == 136) { outId = 114; outCnt = 1; }
             else if (nonEmpty == 6 && g[1] == 101 && g[3] == 101 && g[7] == 101 && g[2] == 162 && g[5] == 162 && g[8] == 162) { outId = 148; outCnt = 1; }
-            // Стрелы (147) — кремень сверху, палка по центру, перо снизу -> 4 шт.
             else if (nonEmpty == 3 && g[1] == 153 && g[4] == 101 && g[7] == 109) { outId = 147; outCnt = 4; }
+            else {
+                // Броня: {mat, cnt, шлем, нагрудник, поножи, ботинки}
+                int[] armors = {
+                    136, iron,    146, 145, 144, 143,
+                    130, diamond, 156, 108, 107, 116,
+                    187, gold,    166, 160, 170, 180
+                };
+                for (int i = 0; i < armors.length && outId == 0; i += 6) {
+                    int m = armors[i], mc = armors[i + 1];
+                    if (nonEmpty == 5 && mc == 5 && g[0] == m && g[1] == m && g[2] == m && g[3] == m && g[5] == m) outId = armors[i + 2];
+                    else if (nonEmpty == 8 && mc == 8 && g[1] == 0) outId = armors[i + 3];
+                    else if (nonEmpty == 7 && mc == 7 && g[4] == 0 && g[7] == 0) outId = armors[i + 4];
+                    else if (nonEmpty == 4 && mc == 4 && g[3] == m && g[5] == m && g[6] == m && g[8] == m) outId = armors[i + 5];
+                }
+                // Инструменты/мечи: {mat(0=любые доски), кирка, топор, лопата, мотыга, меч}
+                if (outId == 0 && g[7] == 101) {
+                    int[] tools = {
+                        0,   111, 103, 112, 104, 120,
+                        12,  127, 119, 118, 128, 126,
+                        136, 121, 105, 129, 113, 137,
+                        130, 123, 131, 124, 132, 115,
+                        187, 183, 185, 182, 184, 181
+                    };
+                    for (int i = 0; i < tools.length && outId == 0; i += 6) {
+                        int m = tools[i];
+                        boolean m0 = (m == 0) ? isPlank(g[0]) : g[0] == m;
+                        boolean m1 = (m == 0) ? isPlank(g[1]) : g[1] == m;
+                        boolean m2 = (m == 0) ? isPlank(g[2]) : g[2] == m;
+                        boolean m3 = (m == 0) ? isPlank(g[3]) : g[3] == m;
+                        boolean m4 = (m == 0) ? isPlank(g[4]) : g[4] == m;
+                        if (g[4] == 101) {
+                            if (nonEmpty == 5 && m0 && m1 && m2) outId = tools[i + 1];
+                            else if (nonEmpty == 5 && m0 && m1 && m3) outId = tools[i + 2];
+                            else if (nonEmpty == 3 && m1) outId = tools[i + 3];
+                            else if (nonEmpty == 4 && m0 && m1) outId = tools[i + 4];
+                        } else if (nonEmpty == 3 && m1 && m4) {
+                            outId = tools[i + 5];
+                        }
+                    }
+                }
+                if (outId != 0) outCnt = 1;
+            }
         }
         if (isWb) { wbOutItem = outId; wbOutCount = outCnt; }
         else { craftOutItem = outId; craftOutCount = outCnt; }
