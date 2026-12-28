@@ -660,7 +660,6 @@ public class WorldGen {
     }
 
     public static String formatRmsError(Throwable t, int neededBytes, RecordStore rs) {
-        boolean en = MenuUI.isEn();
         int avail = -1;
         if (rs != null) {
             try { avail = rs.getSizeAvailable(); } catch (Throwable ig) {}
@@ -671,7 +670,7 @@ public class WorldGen {
         if (isFull) {
             String msg = "RMS Full: " + neededBytes + "B";
             if (avail >= 0) {
-                msg = msg + (en ? " (free " : " (св.") + avail + "B)";
+                msg = msg + MenuUI.tr(" (св.", " (free ") + avail + "B)";
             }
             return msg;
         }
@@ -685,7 +684,7 @@ public class WorldGen {
             p++;
         }
         if (cut > 0 && cut < shortName.length()) shortName = shortName.substring(cut);
-        return (en ? "RMS Err: " : "RMS: ") + shortName + " (" + neededBytes + "B)";
+        return MenuUI.tr("RMS: ", "RMS Err: ") + shortName + " (" + neededBytes + "B)";
     }
 
     private static void deleteStoreQuietly(String rsName) {

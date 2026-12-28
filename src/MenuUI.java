@@ -65,7 +65,9 @@ public class MenuUI {
         "Gold Nugget|Gold Ingot|Raw Gold||Egg: Magma Cube|End Crystal", '|') : null;
 
     // Все 82 уникальных предмета (автоматически из непустых имён)
-    public static final int[] CREATIVE_ITEMS = buildCreativeItems(ITEM_NAMES != null ? ITEM_NAMES : ITEM_NAMES_EN);
+    public static final int[] CREATIVE_ITEMS = buildCreativeItems(
+        SINGLE_LANG ? (DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES) : ITEM_NAMES
+    );
 
     private static int[] buildCreativeItems(String[] names) {
         int n = 0;
@@ -136,6 +138,11 @@ public class MenuUI {
         return SINGLE_LANG ? DEFAULT_EN : dynLangEn;
     }
 
+    public static String tr(String ru, String en) {
+        if (SINGLE_LANG) return DEFAULT_EN ? en : ru;
+        return dynLangEn ? en : ru;
+    }
+
     public static void setLanguage(boolean en) {
         if (SINGLE_LANG) return;
         dynLangEn = en;
@@ -160,12 +167,18 @@ public class MenuUI {
     }
 
     public static String getItemName(int id) {
-        boolean en = isEn();
-        String[] blocks = en ? BLOCK_NAMES_EN : BLOCK_NAMES;
-        String[] items = en ? ITEM_NAMES_EN : ITEM_NAMES;
+        String[] blocks;
+        String[] items;
+        if (SINGLE_LANG) {
+            blocks = DEFAULT_EN ? BLOCK_NAMES_EN : BLOCK_NAMES;
+            items = DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES;
+        } else {
+            blocks = dynLangEn ? BLOCK_NAMES_EN : BLOCK_NAMES;
+            items = dynLangEn ? ITEM_NAMES_EN : ITEM_NAMES;
+        }
         if (id >= 1 && id < blocks.length) return blocks[id];
         if (id >= 101 && (id - 101) < items.length) return items[id - 101];
-        return (en ? "Item #" : "Предмет #") + id;
+        return MenuUI.tr("Предмет #", "Item #") + id;
     }
 
 
@@ -207,8 +220,7 @@ public class MenuUI {
         if (dragonHp >= 0 && dragonMaxHp > 0) {
             int shownHp = dragonHp;
             if (shownHp > dragonMaxHp) shownHp = dragonMaxHp;
-            String dName = isEn() ? (sw <= 140 ? "Dragon " : "Ender Dragon ")
-                                    : (sw <= 140 ? "Дракон " : "Эндер Дракон ");
+            String dName = (sw <= 140) ? MenuUI.tr("Дракон ", "Dragon ") : MenuUI.tr("Эндер Дракон ", "Ender Dragon ");
             String dTitle = dName + shownHp + "/" + dragonMaxHp;
             if (dragonHealing) dTitle = dTitle + " +2";
             int bossFs = (sw <= 140 || hs < 85) ? Font.SIZE_SMALL : fSz;
@@ -276,8 +288,8 @@ public class MenuUI {
         }
 
         int hi = 25 + selectedSlot, ci = invItem[hi], cc = invCount[hi];
-        String emptyStr = isEn() ? "Empty" : "Пусто";
-        String sneakStr = isEn() ? " [Sneak]" : " [Присед]";
+        String emptyStr = MenuUI.tr("Пусто", "Empty");
+        String sneakStr = MenuUI.tr(" [Присед]", " [Sneak]");
         String info = ((ci > 0 && cc > 0) ? (getItemName(ci) + " x" + cc) : emptyStr) + (crouching ? sneakStr : "");
         int iX = Math.max(2, (4 * hs + 50) / 100), iH = Math.max(fH + 3, (16 * hs + 50) / 100);
         int iW = Math.min(sw - iX * 2, Math.max((80 * hs + 50) / 100, info.length() * cW + 10));
@@ -338,8 +350,7 @@ public class MenuUI {
     }
      public static void drawMenu(Graphics g, int sw, int sh, int menuIdx) {
          clearBg(g, sw, sh, "MYCRAFT v1.1");
-         String[] items = isEn() ? new String[]{"Play", "Settings", "Quit"}
-                                 : new String[]{"Играть", "Настройки", "Выйти"};
+         String[] items = new String[]{ MenuUI.tr("Играть", "Play"), MenuUI.tr("Настройки", "Settings"), MenuUI.tr("Выйти", "Quit") };
          int startY = Math.max(45, (sh - (items.length * 28)) / 2);
          for (int i = 0; i < items.length; i++) drawBtn(g, sw, items[i], startY + i * 28, menuIdx == i);
      }
@@ -347,33 +358,32 @@ public class MenuUI {
          g.setColor(0xFF3B0A0A);
          g.fillRect(0, 0, sw, sh);
          g.setColor(0xFFFFFFFF);
-         g.drawString(isEn() ? "YOU DIED!" : "ВЫ ПОГИБЛИ!", sw / 2, sh / 2 - 36, Graphics.TOP | Graphics.HCENTER);
-         drawBtn(g, sw, isEn() ? "Respawn [OK / 5]" : "Возродиться [OK / 5]", sh / 2 - 6, true);
+         g.drawString(MenuUI.tr("ВЫ ПОГИБЛИ!", "YOU DIED!"), sw / 2, sh / 2 - 36, Graphics.TOP | Graphics.HCENTER);
+         drawBtn(g, sw, MenuUI.tr("Возродиться [OK / 5]", "Respawn [OK / 5]"), sh / 2 - 6, true);
      }
  
     public static void drawSettings(Graphics g, int sw, int sh, boolean soundOn, boolean showFps,
                                     int resScale, int hudSize, int texDist, int lodDist, boolean camTapMode,
                                     boolean cheats, boolean inGame, int idx) {
-        boolean en = isEn();
-        clearBg(g, sw, sh, en ? "SETTINGS" : "НАСТРОЙКИ");
+        clearBg(g, sw, sh, MenuUI.tr("НАСТРОЙКИ", "SETTINGS"));
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
         boolean sc = inGame && cheats;
         int n = (sc ? 10 : 9) + (SINGLE_LANG ? 0 : 1);
         String[] l = new String[n];
         int k = 0;
-        String on = en ? "ON" : "ВКЛ";
-        String off = en ? "OFF" : "ВЫКЛ";
-        l[k++] = (en ? "Sound: " : "Звук: ") + (soundOn ? on : off);
-        l[k++] = (en ? "Show FPS: " : "Показ FPS: ") + (showFps ? on : off);
-        l[k++] = (en ? "Resolution: " : "Разрешение: ") + resScale + "%";
-        l[k++] = (en ? "HUD Size: " : "Размер HUD: ") + hudSize + "% [OK]";
-        l[k++] = (en ? "Textures: " : "Текстуры: ") + texDist + " [OK]";
-        l[k++] = (en ? "LODs: " : "ЛОДы: ") + lodDist + " [OK]";
-        l[k++] = (en ? "Camera: " : "Камера: ") + (en ? (camTapMode ? "Tap" : "Hold") : (camTapMode ? "Тыканье" : "Зажатие"));
-        l[k++] = (en ? "Cheats: " : "Читы: ") + (cheats ? on : off);
-        if (!SINGLE_LANG) l[k++] = en ? "Language: ENG" : "Язык: RUS";
-        if (sc) l[k++] = en ? "Cheats Menu" : "Меню читов";
-        l[k++] = en ? "Back" : "Назад";
+        String on = MenuUI.tr("ВКЛ", "ON");
+        String off = MenuUI.tr("ВЫКЛ", "OFF");
+        l[k++] = MenuUI.tr("Звук: ", "Sound: ") + (soundOn ? on : off);
+        l[k++] = MenuUI.tr("Показ FPS: ", "Show FPS: ") + (showFps ? on : off);
+        l[k++] = MenuUI.tr("Разрешение: ", "Resolution: ") + resScale + "%";
+        l[k++] = MenuUI.tr("Размер HUD: ", "HUD Size: ") + hudSize + "% [OK]";
+        l[k++] = MenuUI.tr("Текстуры: ", "Textures: ") + texDist + " [OK]";
+        l[k++] = MenuUI.tr("ЛОДы: ", "LODs: ") + lodDist + " [OK]";
+        l[k++] = MenuUI.tr("Камера: ", "Camera: ") + (camTapMode ? MenuUI.tr("Тыканье", "Tap") : MenuUI.tr("Зажатие", "Hold"));
+        l[k++] = MenuUI.tr("Читы: ", "Cheats: ") + (cheats ? on : off);
+        if (!SINGLE_LANG) l[k++] = MenuUI.tr("Язык: RUS", "Language: ENG");
+        if (sc) l[k++] = MenuUI.tr("Меню читов", "Cheats Menu");
+        l[k++] = MenuUI.tr("Назад", "Back");
         int step = sh >= 235 ? 20 : (sh >= 210 ? 18 : 17);
         int maxVis = Math.max(1, (sh - 28) / step);
         int scr = Math.max(0, Math.min(n - maxVis, idx - maxVis + 1));
@@ -390,57 +400,56 @@ public class MenuUI {
     }
 
     public static void drawCheatsMenu(Graphics g, int sw, int sh, int worldTime, boolean isCreative, int idx) {
-        clearBg(g, sw, sh, isEn() ? "CHEATS MENU" : "МЕНЮ ЧИТОВ");
-        drawBtn(g, sw, (isEn() ? "Time (0-24000): " : "Время (0-24000): ") + worldTime + " [OK]", 45, idx == 0);
-        drawBtn(g, sw, (isEn() ? "Mode: " : "Режим: ") + (isEn() ? (isCreative ? "Creative" : "Survival") : (isCreative ? "Творческий" : "Выживание")), 73, idx == 1);
+        clearBg(g, sw, sh, MenuUI.tr("МЕНЮ ЧИТОВ", "CHEATS MENU"));
+        drawBtn(g, sw, MenuUI.tr("Время (0-24000): ", "Time (0-24000): ") + worldTime + " [OK]", 45, idx == 0);
+        drawBtn(g, sw, MenuUI.tr("Режим: ", "Mode: ") + (isCreative ? MenuUI.tr("Творческий", "Creative") : MenuUI.tr("Выживание", "Survival")), 73, idx == 1);
         drawBtn(g, sw, "gamerule", 101, idx == 2);
-        drawBtn(g, sw, isEn() ? "Back" : "Назад", 129, idx == 3);
+        drawBtn(g, sw, MenuUI.tr("Назад", "Back"), 129, idx == 3);
     }
 
     public static void drawGamerulesMenu(Graphics g, int sw, int sh, int maxEntities, boolean keepInventory, int idx) {
         clearBg(g, sw, sh, "GAMERULE");
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-        drawBtn(g, sw, (isEn() ? "Entities (2-256): " : "Сущности (2-256): ") + maxEntities + " [OK]", 45, idx == 0);
-        drawBtn(g, sw, "keepinventory: " + (isEn() ? (keepInventory ? "ON" : "OFF") : (keepInventory ? "ВКЛ" : "ВЫКЛ")), 73, idx == 1);
-        drawBtn(g, sw, isEn() ? "Back" : "Назад", 101, idx == 2);
+        drawBtn(g, sw, MenuUI.tr("Сущности (2-256): ", "Entities (2-256): ") + maxEntities + " [OK]", 45, idx == 0);
+        drawBtn(g, sw, "keepinventory: " + (keepInventory ? MenuUI.tr("ВКЛ", "ON") : MenuUI.tr("ВЫКЛ", "OFF")), 73, idx == 1);
+        drawBtn(g, sw, MenuUI.tr("Назад", "Back"), 101, idx == 2);
         g.setFont(Font.getDefaultFont());
     }
 
     public static void drawWorlds(Graphics g, int sw, int sh, Vector worlds, int idx) {
-        clearBg(g, sw, sh, isEn() ? "WORLDS" : "СПИСОК МИРОВ");
-        drawBtn(g, sw, isEn() ? "+ Create World" : "+ Создать мир", 38, idx == 0);
+        clearBg(g, sw, sh, MenuUI.tr("СПИСОК МИРОВ", "WORLDS"));
+        drawBtn(g, sw, MenuUI.tr("+ Создать мир", "+ Create World"), 38, idx == 0);
         for (int i = 0; i < worlds.size(); i++) drawBtn(g, sw, (String) worlds.elementAt(i), 64 + i * 25, idx == i + 1);
-        g.drawString(isEn() ? "* - Delete | # - Back" : "* - Удалить | # - Назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        g.drawString(MenuUI.tr("* - Удалить | # - Назад", "* - Delete | # - Back"), 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     public static void drawDeleteConfirm(Graphics g, int sw, int sh, String worldName) {
-        clearBg(g, sw, sh, isEn() ? "DELETE WORLD" : "УДАЛЕНИЕ МИРА");
-        g.drawString(isEn() ? "Delete world:" : "Удалить мир:", sw / 2, 55, Graphics.TOP | Graphics.HCENTER);
+        clearBg(g, sw, sh, MenuUI.tr("УДАЛЕНИЕ МИРА", "DELETE WORLD"));
+        g.drawString(MenuUI.tr("Удалить мир:", "Delete world:"), sw / 2, 55, Graphics.TOP | Graphics.HCENTER);
         g.drawString("\"" + worldName + "\"?", sw / 2, 75, Graphics.TOP | Graphics.HCENTER);
-        drawBtn(g, sw, isEn() ? "OK / 5 — Delete" : "OK / 5 — Удалить", 105, true);
-        drawBtn(g, sw, isEn() ? "# — Cancel" : "# — Отмена", 133, false);
+        drawBtn(g, sw, MenuUI.tr("OK / 5 — Удалить", "OK / 5 — Delete"), 105, true);
+        drawBtn(g, sw, MenuUI.tr("# — Отмена", "# — Cancel"), 133, false);
     }
 
     public static void drawCreate(Graphics g, int sw, int sh, String name, int wSize, int tpl,
                                   boolean creative, String pat, int idx) {
-        clearBg(g, sw, sh, isEn() ? "NEW WORLD" : "НОВЫЙ МИР");
-        drawBtn(g, sw, (isEn() ? "Name: " : "Имя: ") + name + " [OK]", 32, idx == 0);
-        drawBtn(g, sw, (isEn() ? "Size: " : "Размер: ") + wSize + "x" + wSize + " [OK]", 56, idx == 1);
-        String tName = isEn() ? ((tpl == 0) ? "Normal" : (tpl == 1 ? "Flat" : "Custom"))
-                              : ((tpl == 0) ? "Обычный" : (tpl == 1 ? "Плоский" : "Кастом"));
-        drawBtn(g, sw, (isEn() ? "Template: " : "Шаблон: ") + tName, 80, idx == 2);
-        drawBtn(g, sw, (isEn() ? "Mode: " : "Режим: ") + (isEn() ? (creative ? "Creative" : "Survival") : (creative ? "Творческий" : "Выживание")), 104, idx == 3);
-        String patLabel = (tpl == 2) ? (pat + " [OK]") : (isEn() ? "[inactive]" : "[неактивно]");
-        drawBtn(g, sw, (isEn() ? "Layers: " : "Слои: ") + patLabel, 128, idx == 4);
-        drawBtn(g, sw, isEn() ? "CREATE & PLAY" : "СОЗДАТЬ И ИГРАТЬ", 154, idx == 5);
-        g.drawString(isEn() ? "OK/5 - select | # - back" : "OK/5 - выбрать | # - назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        clearBg(g, sw, sh, MenuUI.tr("НОВЫЙ МИР", "NEW WORLD"));
+        drawBtn(g, sw, MenuUI.tr("Имя: ", "Name: ") + name + " [OK]", 32, idx == 0);
+        drawBtn(g, sw, MenuUI.tr("Размер: ", "Size: ") + wSize + "x" + wSize + " [OK]", 56, idx == 1);
+        String tName = (tpl == 0) ? MenuUI.tr("Обычный", "Normal") : (tpl == 1 ? MenuUI.tr("Плоский", "Flat") : MenuUI.tr("Кастом", "Custom"));
+        drawBtn(g, sw, MenuUI.tr("Шаблон: ", "Template: ") + tName, 80, idx == 2);
+        drawBtn(g, sw, MenuUI.tr("Режим: ", "Mode: ") + (creative ? MenuUI.tr("Творческий", "Creative") : MenuUI.tr("Выживание", "Survival")), 104, idx == 3);
+        String patLabel = (tpl == 2) ? (pat + " [OK]") : MenuUI.tr("[неактивно]", "[inactive]");
+        drawBtn(g, sw, MenuUI.tr("Слои: ", "Layers: ") + patLabel, 128, idx == 4);
+        drawBtn(g, sw, MenuUI.tr("СОЗДАТЬ И ИГРАТЬ", "CREATE & PLAY"), 154, idx == 5);
+        g.drawString(MenuUI.tr("OK/5 - выбрать | # - назад", "OK/5 - select | # - back"), 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     public static void drawPause(Graphics g, int sw, int sh, int idx) {
-        clearBg(g, sw, sh, isEn() ? "PAUSE" : "ПАУЗА");
-        drawBtn(g, sw, isEn() ? "Resume" : "Продолжить", 45, idx == 0);
-        drawBtn(g, sw, isEn() ? "Settings" : "Настройки", 73, idx == 1);
-        drawBtn(g, sw, isEn() ? "Main Menu" : "Выйти в меню", 101, idx == 2);
+        clearBg(g, sw, sh, MenuUI.tr("ПАУЗА", "PAUSE"));
+        drawBtn(g, sw, MenuUI.tr("Продолжить", "Resume"), 45, idx == 0);
+        drawBtn(g, sw, MenuUI.tr("Настройки", "Settings"), 73, idx == 1);
+        drawBtn(g, sw, MenuUI.tr("Выйти в меню", "Main Menu"), 101, idx == 2);
     }
 
     public static void drawInv(Graphics g, int sw, int sh, boolean isCreative, int tab, int cursor, int heldSlot,
@@ -453,8 +462,8 @@ public class MenuUI {
 
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
         String[] tabs = isCreative
-            ? (isEn() ? new String[]{"Bag", "Block", "Item", "Craft", "Armor"} : new String[]{"Сумка", "Блоки", "Вещи", "Крафт", "Броня"})
-            : (isEn() ? new String[]{"Bag", "Craft", "Armor"} : new String[]{"Сумка", "Крафт", "Броня"});
+            ? new String[]{ MenuUI.tr("Сумка", "Bag"), MenuUI.tr("Блоки", "Block"), MenuUI.tr("Вещи", "Item"), MenuUI.tr("Крафт", "Craft"), MenuUI.tr("Броня", "Armor") }
+            : new String[]{ MenuUI.tr("Сумка", "Bag"), MenuUI.tr("Крафт", "Craft"), MenuUI.tr("Броня", "Armor") };
         int tabCount = tabs.length;
         int tabW = (sw - 8) / tabCount;
         for (int t = 0; t < tabCount; t++) {
@@ -513,12 +522,12 @@ public class MenuUI {
 
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
             if (cursor == 30 && isCreative) {
-                label = (heldSlot != -1) ? (isEn() ? "OK — delete item" : "OK — удалить предмет")
-                                         : (isEn() ? "Trash (move here)" : "Корзина (перенеси сюда)");
+                label = (heldSlot != -1) ? MenuUI.tr("OK — удалить предмет", "OK — delete item")
+                                         : MenuUI.tr("Корзина (перенеси сюда)", "Trash (move here)");
             } else {
                 int it = invItem[cursor];
-                label = (it > 0 && invCount[cursor] > 0) ? (getItemName(it) + " x" + invCount[cursor] + (isEn() ? " [hold OK]" : " [держ.OK]"))
-                                                         : (isEn() ? "Empty slot" : "Пустой слот");
+                label = (it > 0 && invCount[cursor] > 0) ? (getItemName(it) + " x" + invCount[cursor] + MenuUI.tr(" [держ.OK]", " [hold OK]"))
+                                                         : MenuUI.tr("Пустой слот", "Empty slot");
             }
             g.setColor(0xFFFFFFFF);
             g.drawString(label, sw / 2, sh - 16, Graphics.TOP | Graphics.HCENTER);
@@ -560,9 +569,9 @@ public class MenuUI {
 
             if (cursor < 4) {
                 int it = craftItem[cursor];
-                label = (it > 0) ? (getItemName(it) + " x" + craftCount[cursor]) : (isEn() ? "2x2 Grid [OK]" : "Сетка 2x2 [OK]");
+                label = (it > 0) ? (getItemName(it) + " x" + craftCount[cursor]) : MenuUI.tr("Сетка 2x2 [OK]", "2x2 Grid [OK]");
             } else {
-                label = (craftOutItem > 0) ? (getItemName(craftOutItem) + " x" + craftOutCount) : (isEn() ? "2x2 Recipes" : "Рецепты 2x2");
+                label = (craftOutItem > 0) ? (getItemName(craftOutItem) + " x" + craftOutCount) : MenuUI.tr("Рецепты 2x2", "2x2 Recipes");
             }
         } else {
             int startX = sw / 2 - 44;
@@ -576,8 +585,7 @@ public class MenuUI {
             g.setColor(0xFF777777);
             g.drawRect(boxX, boxY, 54, 74);
             if (renderer.playerSprite != null) g.drawImage(renderer.playerSprite, boxX + 27, boxY + 37, Graphics.HCENTER | Graphics.VCENTER);
-            String[] armorNames = isEn() ? new String[]{"Helmet", "Chest", "Legs", "Boots"}
-                                         : new String[]{"Шлем", "Нагрудник", "Поножи", "Ботинки"};
+            String[] armorNames = new String[]{ MenuUI.tr("Шлем", "Helmet"), MenuUI.tr("Нагрудник", "Chest"), MenuUI.tr("Поножи", "Legs"), MenuUI.tr("Ботинки", "Boots") };
             label = armorNames[cursor] + ": " + getItemName(armorItem[cursor]);
         }
         g.setColor(0xFFFFFFFF);
@@ -588,7 +596,7 @@ public class MenuUI {
     public static void drawChest(Graphics g, int sw, int sh, int cursor,
                                  int[] chestItem, int[] chestCount,
                                  int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, isEn() ? "CHEST (5x7)" : "СУНДУК (5x7)");
+        clearBg(g, sw, sh, MenuUI.tr("СУНДУК (5x7)", "CHEST (5x7)"));
         int cell = 17;
         int startX = (sw - (7 * cell + 12)) / 2;
         int startY = 25;
@@ -598,7 +606,7 @@ public class MenuUI {
                      chestItem[i], chestCount[i], renderer, cursor == i, false, false);
         }
         int it = chestItem[cursor];
-        String label = (it > 0 && chestCount[cursor] > 0) ? (getItemName(it) + " x" + chestCount[cursor]) : (isEn() ? "Empty [OK]" : "Пусто [OK]");
+        String label = (it > 0 && chestCount[cursor] > 0) ? (getItemName(it) + " x" + chestCount[cursor]) : MenuUI.tr("Пусто [OK]", "Empty [OK]");
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
         drawDualBar(g, sw, sh, invItem, invCount, activeMenuSlot, renderer);
@@ -607,7 +615,7 @@ public class MenuUI {
     public static void drawWorkbench(Graphics g, int sw, int sh, int cursor,
                                      int[] wbItem, int[] wbCount, int wbOutItem, int wbOutCount,
                                      int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, isEn() ? "CRAFTING (3x3)" : "ВЕРСТАК (3x3)");
+        clearBg(g, sw, sh, MenuUI.tr("ВЕРСТАК (3x3)", "CRAFTING (3x3)"));
         int cell = 18;
         int startX = sw / 2 - 50;
         int startY = 26;
@@ -623,9 +631,9 @@ public class MenuUI {
         String label;
         if (cursor < 9) {
             int it = wbItem[cursor];
-            label = (it > 0) ? (getItemName(it) + " x" + wbCount[cursor]) : (isEn() ? "Slot (OK)" : "Ячейка (OK)");
+            label = (it > 0) ? (getItemName(it) + " x" + wbCount[cursor]) : MenuUI.tr("Ячейка (OK)", "Slot (OK)");
         } else {
-            label = (wbOutItem > 0) ? ((isEn() ? "Take: " : "Забрать: ") + getItemName(wbOutItem) + " x" + wbOutCount) : (isEn() ? "Empty" : "Пусто");
+            label = (wbOutItem > 0) ? (MenuUI.tr("Забрать: ", "Take: ") + getItemName(wbOutItem) + " x" + wbOutCount) : MenuUI.tr("Пусто", "Empty");
         }
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
@@ -637,7 +645,7 @@ public class MenuUI {
                                    int outItem, int outCount, int burnTicks, int burnMax,
                                    int cookTicks, int cookMax,
                                    int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, isEn() ? "FURNACE" : "ПЕЧКА");
+        clearBg(g, sw, sh, MenuUI.tr("ПЕЧКА", "FURNACE"));
         int cell = 20;
         int cx = sw / 2 - 36;
 
@@ -664,11 +672,11 @@ public class MenuUI {
 
         drawCell(g, cx + 60, 40, cell + 2, outItem, outCount, renderer, cursor == 2, false, false);
 
-        String emptyStr = isEn() ? "Empty" : "Пусто";
+        String emptyStr = MenuUI.tr("Пусто", "Empty");
         String label;
-        if (cursor == 0) label = (isEn() ? "Input: " : "Сырьё: ") + (inItem > 0 ? getItemName(inItem) + " x" + inCount : emptyStr);
-        else if (cursor == 1) label = (isEn() ? "Fuel: " : "Топливо: ") + (fuelItem > 0 ? getItemName(fuelItem) + " x" + fuelCount : emptyStr);
-        else label = (isEn() ? "Output: " : "Выход: ") + (outItem > 0 ? getItemName(outItem) + " x" + outCount : emptyStr);
+        if (cursor == 0) label = MenuUI.tr("Сырьё: ", "Input: ") + (inItem > 0 ? getItemName(inItem) + " x" + inCount : emptyStr);
+        else if (cursor == 1) label = MenuUI.tr("Топливо: ", "Fuel: ") + (fuelItem > 0 ? getItemName(fuelItem) + " x" + fuelCount : emptyStr);
+        else label = MenuUI.tr("Выход: ", "Output: ") + (outItem > 0 ? getItemName(outItem) + " x" + outCount : emptyStr);
 
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
@@ -676,7 +684,7 @@ public class MenuUI {
     }
 
     public static void drawChat(Graphics g, int sw, int sh, MenuUI chat) {
-        clearBg(g, sw, sh, isEn() ? "CHAT & COMMANDS" : "ЧАТ И КОМАНДЫ");
+        clearBg(g, sw, sh, MenuUI.tr("ЧАТ И КОМАНДЫ", "CHAT & COMMANDS"));
         int y = 34;
         for (int i = 0; i < chat.chatLog.size(); i++) {
             g.setColor(0xFFCCCCCC);
@@ -701,10 +709,10 @@ public class MenuUI {
         g.fillRect(8, sh - 44, sw - 16, 20);
         g.setColor(0xFFFFFFFF);
         g.drawRect(8, sh - 44, sw - 16, 20);
-        String disp = chat.chatDraft.length() > 0 ? chat.chatDraft : (isEn() ? "[OK — open keyboard]" : "[OK — открыть клавиатуру]");
+        String disp = chat.chatDraft.length() > 0 ? chat.chatDraft : MenuUI.tr("[OK — открыть клавиатуру]", "[OK — open keyboard]");
         g.drawString(disp, 12, sh - 40, Graphics.TOP | Graphics.LEFT);
 
-        g.drawString(isEn() ? "R - paste | 5 - send | # - close" : "R - вставка | 5 - отправка | # - выход", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        g.drawString(MenuUI.tr("R - вставка | 5 - отправка | # - выход", "R - paste | 5 - send | # - close"), 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     
@@ -737,79 +745,41 @@ public class MenuUI {
     }
 
     public static void applyMsgLanguage(boolean en) {
-        if (SINGLE_LANG ? DEFAULT_EN : en) {
-            MSG_CHEATS_DISABLED = "Cheats are disabled in settings!";
-            MSG_USAGE_GM = "Use: /gm <0|1|s|c>";
-            MSG_MODE_SURVIVAL = "Mode: Survival";
-            MSG_MODE_CREATIVE = "Mode: Creative";
-            MSG_UNKNOWN_MODE = "Unknown mode: ";
-            MSG_TIME_SET = "Time set: ";
-            MSG_ERR_TIME = "Invalid time number";
-            MSG_USAGE_TIME = "Use: /time set <0-24000>";
-            MSG_USAGE_GIVE = "Use: /give <item> [count]";
-            MSG_UNKNOWN_BLOCK = "Unknown item: ";
-            MSG_GIVEN = "Given: ";
-            MSG_USAGE_GAMERULE = "Use: /gamerule <entitycount|keepinventory> <val>";
-            MSG_USAGE_ENTITYCOUNT = "Use: /gamerule entitycount <2-256>";
-            MSG_USAGE_KEEPINVENTORY = "Use: /gamerule keepinventory <true|false>";
-            MSG_ERR_RANGE_2_256 = "Value: from 2 to 256!";
-            MSG_ERR_NUM_2_256 = "Invalid number (2-256)";
-            MSG_UNKNOWN_RULE = "Unknown rule: ";
-            MSG_UNKNOWN_CMD = "Unknown command: ";
-            MSG_PLAYER_PREFIX = "<Player> ";
-            MSG_ENTITY_LIMIT = "Entity limit: ";
-            MSG_ARROW_LIMIT = "Arrow limit: ";
-            MSG_NO_ARROWS = "No arrows!";
-            MSG_SPAWNER_SET = "Spawner updated";
-            MSG_PORTAL_LIT = "Nether portal lit!";
-            MSG_ENTER_NETHER = "Entered the Nether!";
-            MSG_ENTER_END = "Entered the End!";
-            MSG_ENTER_OVERWORLD = "Returned to Overworld";
-            MSG_USAGE_SUMMON = "Use: /summon <mob> [count]";
-            MSG_UNKNOWN_MOB = "Unknown mob: ";
-            MSG_SUMMONED = "Summoned: ";
-            MSG_CRYSTAL_NEED_BASE = "Needs obsidian or bedrock!";
-            MSG_DRAGON_DEFEATED = "Ender Dragon defeated!";
-            MSG_END_EYE_INSERTED = "Eye of Ender placed";
-            MSG_END_PORTAL_LIT = "End portal activated!";
-            MSG_END_FRAME_NOT_FOUND = "Portal frame not found!";
-        } else {
-            MSG_CHEATS_DISABLED = "Читы выключены в настройках!";
-            MSG_USAGE_GM = "Исп: /gm <0|1|s|c>";
-            MSG_MODE_SURVIVAL = "Режим: Выживание";
-            MSG_MODE_CREATIVE = "Режим: Творческий";
-            MSG_UNKNOWN_MODE = "Неизвестный режим: ";
-            MSG_TIME_SET = "Время установлено: ";
-            MSG_ERR_TIME = "Ошибка числа времени";
-            MSG_USAGE_TIME = "Исп: /time set <0-24000>";
-            MSG_USAGE_GIVE = "Исп: /give <блок> [кол-во]";
-            MSG_UNKNOWN_BLOCK = "Неизвестный блок: ";
-            MSG_GIVEN = "Выдано: ";
-            MSG_USAGE_GAMERULE = "Исп: /gamerule <entitycount|keepinventory> <знач>";
-            MSG_USAGE_ENTITYCOUNT = "Исп: /gamerule entitycount <2-256>";
-            MSG_USAGE_KEEPINVENTORY = "Исп: /gamerule keepinventory <true|false>";
-            MSG_ERR_RANGE_2_256 = "Значение: от 2 до 256!";
-            MSG_ERR_NUM_2_256 = "Ошибка числа (2-256)";
-            MSG_UNKNOWN_RULE = "Неизвестное правило: ";
-            MSG_UNKNOWN_CMD = "Неизвестная команда: ";
-            MSG_PLAYER_PREFIX = "<Игрок> ";
-            MSG_ENTITY_LIMIT = "Лимит сущностей: ";
-            MSG_ARROW_LIMIT = "Лимит стрел: ";
-            MSG_NO_ARROWS = "Нет стрел!";
-            MSG_SPAWNER_SET = "Спавнер обновлён";
-            MSG_PORTAL_LIT = "Портал в Ад зажжён!";
-            MSG_ENTER_NETHER = "Вы попали в Ад!";
-            MSG_ENTER_END = "Вы попали в Энд!";
-            MSG_ENTER_OVERWORLD = "Вы вернулись в обычный мир";
-            MSG_USAGE_SUMMON = "Исп: /summon <моб> [кол-во]";
-            MSG_UNKNOWN_MOB = "Неизвестный моб: ";
-            MSG_SUMMONED = "Заспавнено: ";
-            MSG_CRYSTAL_NEED_BASE = "Нужен обсидиан или бедрок!";
-            MSG_DRAGON_DEFEATED = "Дракон Края повержен!";
-            MSG_END_EYE_INSERTED = "Око Края вставлено";
-            MSG_END_PORTAL_LIT = "Портал в Энд активирован!";
-            MSG_END_FRAME_NOT_FOUND = "Рамка портала не найдена!";
-        }
+        MSG_CHEATS_DISABLED = MenuUI.tr("Читы выключены в настройках!", "Cheats are disabled in settings!");
+        MSG_USAGE_GM = MenuUI.tr("Исп: /gm <0|1|s|c>", "Use: /gm <0|1|s|c>");
+        MSG_MODE_SURVIVAL = MenuUI.tr("Режим: Выживание", "Mode: Survival");
+        MSG_MODE_CREATIVE = MenuUI.tr("Режим: Творческий", "Mode: Creative");
+        MSG_UNKNOWN_MODE = MenuUI.tr("Неизвестный режим: ", "Unknown mode: ");
+        MSG_TIME_SET = MenuUI.tr("Время установлено: ", "Time set: ");
+        MSG_ERR_TIME = MenuUI.tr("Ошибка числа времени", "Invalid time number");
+        MSG_USAGE_TIME = MenuUI.tr("Исп: /time set <0-24000>", "Use: /time set <0-24000>");
+        MSG_USAGE_GIVE = MenuUI.tr("Исп: /give <блок> [кол-во]", "Use: /give <item> [count]");
+        MSG_UNKNOWN_BLOCK = MenuUI.tr("Неизвестный блок: ", "Unknown item: ");
+        MSG_GIVEN = MenuUI.tr("Выдано: ", "Given: ");
+        MSG_USAGE_GAMERULE = MenuUI.tr("Исп: /gamerule <entitycount|keepinventory> <знач>", "Use: /gamerule <entitycount|keepinventory> <val>");
+        MSG_USAGE_ENTITYCOUNT = MenuUI.tr("Исп: /gamerule entitycount <2-256>", "Use: /gamerule entitycount <2-256>");
+        MSG_USAGE_KEEPINVENTORY = MenuUI.tr("Исп: /gamerule keepinventory <true|false>", "Use: /gamerule keepinventory <true|false>");
+        MSG_ERR_RANGE_2_256 = MenuUI.tr("Значение: от 2 до 256!", "Value: from 2 to 256!");
+        MSG_ERR_NUM_2_256 = MenuUI.tr("Ошибка числа (2-256)", "Invalid number (2-256)");
+        MSG_UNKNOWN_RULE = MenuUI.tr("Неизвестное правило: ", "Unknown rule: ");
+        MSG_UNKNOWN_CMD = MenuUI.tr("Неизвестная команда: ", "Unknown command: ");
+        MSG_PLAYER_PREFIX = MenuUI.tr("<Игрок> ", "<Player> ");
+        MSG_ENTITY_LIMIT = MenuUI.tr("Лимит сущностей: ", "Entity limit: ");
+        MSG_ARROW_LIMIT = MenuUI.tr("Лимит стрел: ", "Arrow limit: ");
+        MSG_NO_ARROWS = MenuUI.tr("Нет стрел!", "No arrows!");
+        MSG_SPAWNER_SET = MenuUI.tr("Спавнер обновлён", "Spawner updated");
+        MSG_PORTAL_LIT = MenuUI.tr("Портал в Ад зажжён!", "Nether portal lit!");
+        MSG_ENTER_NETHER = MenuUI.tr("Вы попали в Ад!", "Entered the Nether!");
+        MSG_ENTER_END = MenuUI.tr("Вы попали в Энд!", "Entered the End!");
+        MSG_ENTER_OVERWORLD = MenuUI.tr("Вы вернулись в обычный мир", "Returned to Overworld");
+        MSG_USAGE_SUMMON = MenuUI.tr("Исп: /summon <моб> [кол-во]", "Use: /summon <mob> [count]");
+        MSG_UNKNOWN_MOB = MenuUI.tr("Неизвестный моб: ", "Unknown mob: ");
+        MSG_SUMMONED = MenuUI.tr("Заспавнено: ", "Summoned: ");
+        MSG_CRYSTAL_NEED_BASE = MenuUI.tr("Нужен обсидиан или бедрок!", "Needs obsidian or bedrock!");
+        MSG_DRAGON_DEFEATED = MenuUI.tr("Дракон Края повержен!", "Ender Dragon defeated!");
+        MSG_END_EYE_INSERTED = MenuUI.tr("Око Края вставлено", "Eye of Ender placed");
+        MSG_END_PORTAL_LIT = MenuUI.tr("Портал в Энд активирован!", "End portal activated!");
+        MSG_END_FRAME_NOT_FOUND = MenuUI.tr("Рамка портала не найдена!", "Portal frame not found!");
     }
 
     public static String entityLimit(int max) {
@@ -865,7 +835,7 @@ public class MenuUI {
     }
 
     public static String summonedLimited(String mob, int amount, int limit) {
-        return mob + " x" + amount + (isEn() ? " (limit " : " (лимит ") + limit + ")";
+        return mob + " x" + amount + MenuUI.tr(" (лимит ", " (limit ") + limit + ")";
     }
 
     public static void showMsg(String text) {

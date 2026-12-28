@@ -307,7 +307,7 @@ public class GameCanvas extends Canvas implements Runnable {
         } finally {
             WorldGen.setSize(savedActiveSize);
         }
-        lastSaveError = ok ? null : (err != null ? err : (MenuUI.isEn() ? "Failed to save world" : "Не удалось сохранить мир"));
+        lastSaveError = ok ? null : (err != null ? err : MenuUI.tr("Не удалось сохранить мир", "Failed to save world"));
         return ok;
     }
 
@@ -3135,7 +3135,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + sugs.size() - 1) % sugs.size();
             else if (action == DOWN && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + 1) % sugs.size();
             else if (keyCode == KEY_NUM5) { chat.submitChat(this); renderer.forceLightUpdate(); state = ST_GAME; }
-            else if (action == FIRE) midlet.openInput(MenuUI.isEn() ? "Chat / command" : "Чат / команда", chat.chatDraft, 80, false, INP_CHAT);
+            else if (action == FIRE) midlet.openInput(MenuUI.tr("Чат / команда", "Chat / command"), chat.chatDraft, 80, false, INP_CHAT);
             return;
         }
         if (state == ST_PAUSE) {
@@ -3169,9 +3169,9 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (settingsIdx == 0) soundOn = !soundOn;
                 else if (settingsIdx == 1) showFps = !showFps;
                 else if (settingsIdx == 2) resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100)));
-                else if (settingsIdx == 3) midlet.openInput(MenuUI.isEn() ? "HUD Size (50-300)" : "Размер HUD (50-300)", String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
-                else if (settingsIdx == 4) midlet.openInput(MenuUI.isEn() ? "Textures (2-256)" : "Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
-                else if (settingsIdx == 5) midlet.openInput(MenuUI.isEn() ? "LODs (2-256)" : "ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
+                else if (settingsIdx == 3) midlet.openInput(MenuUI.tr("Размер HUD (50-300)", "HUD Size (50-300)"), String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
+                else if (settingsIdx == 4) midlet.openInput(MenuUI.tr("Текстуры (2-256)", "Textures (2-256)"), String.valueOf(renderDist), 3, true, INP_RENDER);
+                else if (settingsIdx == 5) midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD);
                 else if (settingsIdx == 6) camTapMode = !camTapMode;
                 else if (settingsIdx == 7) cheatsEnabled = !cheatsEnabled;
                 else if (!MenuUI.SINGLE_LANG && settingsIdx == 8) MenuUI.setLanguage(!MenuUI.isEn());
@@ -3183,7 +3183,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) cheatsIdx = (cheatsIdx + 3) % 4;
             else if (action == DOWN) cheatsIdx = (cheatsIdx + 1) % 4;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (cheatsIdx == 0) midlet.openInput(MenuUI.isEn() ? "Time (0-24000)" : "Время (0-24000)", String.valueOf(worldTime), 5, true, INP_TIME);
+                if (cheatsIdx == 0) midlet.openInput(MenuUI.tr("Время (0-24000)", "Time (0-24000)"), String.valueOf(worldTime), 5, true, INP_TIME);
                 else if (cheatsIdx == 1) { isCreative = !isCreative; if (!isCreative) isFlying = false; }
                 else if (cheatsIdx == 2) { gameruleIdx = 0; state = ST_GAMERULES; }
                 else state = ST_SETTINGS;
@@ -3193,7 +3193,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) gameruleIdx = (gameruleIdx + 2) % 3;
             else if (action == DOWN) gameruleIdx = (gameruleIdx + 1) % 3;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (gameruleIdx == 0) midlet.openInput(MenuUI.isEn() ? "Entities (2-256)" : "Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
+                if (gameruleIdx == 0) midlet.openInput(MenuUI.tr("Сущности (2-256)", "Entities (2-256)"), String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
                 else if (gameruleIdx == 1) {
                     keepInventory = !keepInventory;
                     savePlayerState();
@@ -3258,7 +3258,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
                     MenuUI.clearMsg();
-                    if (loadFailed) MenuUI.showMsg(MenuUI.isEn() ? "Failed to load world!" : "Ошибка загрузки мира!");
+                    if (loadFailed) MenuUI.showMsg(MenuUI.tr("Ошибка загрузки мира!", "Failed to load world!"));
                     state = ST_GAME;
                 }
             }
@@ -3279,11 +3279,11 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) createIdx = (createIdx + 5) % 6;
             else if (action == DOWN) createIdx = (createIdx + 1) % 6;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (createIdx == 0) midlet.openInput(MenuUI.isEn() ? "World Name" : "Название мира", newWorldName, 20, false, INP_WNAME);
-                else if (createIdx == 1) midlet.openInput(MenuUI.isEn() ? "World Size (8-256)" : "Размер мира (8-256)", String.valueOf(newWorldSize), 3, true, INP_WSIZE);
+                if (createIdx == 0) midlet.openInput(MenuUI.tr("Название мира", "World Name"), newWorldName, 20, false, INP_WNAME);
+                else if (createIdx == 1) midlet.openInput(MenuUI.tr("Размер мира (8-256)", "World Size (8-256)"), String.valueOf(newWorldSize), 3, true, INP_WSIZE);
                 else if (createIdx == 2) templateType = (templateType + 1) % 3;
                 else if (createIdx == 3) isCreative = !isCreative;
-                else if (createIdx == 4 && templateType == 2) midlet.openInput(MenuUI.isEn() ? "Layers" : "Слои", customPattern, 120, false, INP_PATTERN);
+                else if (createIdx == 4 && templateType == 2) midlet.openInput(MenuUI.tr("Слои", "Layers"), customPattern, 120, false, INP_PATTERN);
                 else if (createIdx == 5) {
                     currentWorldName = newWorldName;
                     resetDimensionState();
@@ -3302,7 +3302,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
                     boolean savedOk = WorldGen.saveWorld(currentWorldName, overworldBlocks, overworldSize);
-                    lastSaveError = savedOk ? null : (WorldGen.lastError != null ? WorldGen.lastError : (MenuUI.isEn() ? "Failed to save world" : "Не удалось сохранить мир"));
+                    lastSaveError = savedOk ? null : (WorldGen.lastError != null ? WorldGen.lastError : MenuUI.tr("Не удалось сохранить мир", "Failed to save world"));
                     keepInventory = false;
                     initInventoryForMode();
                     inWorldSession = true;
