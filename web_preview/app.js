@@ -38,6 +38,7 @@
 
   var activeMidlet = null;
   var activeTextBox = null;
+  var defaultEn = false;
   var repeatTimers = Object.create(null);
   var pressedKeys = Object.create(null);
 
@@ -154,7 +155,17 @@
         }
 
         loadingText.textContent = 'Компиляция ' + sources.length + ' файлов Java → JS…';
-        var compiled = window.J2MECompiler.compileSources(sources);
+        var patchedSources = sources.map(function (src) {
+          if (src.name !== 'MenuUI.java') return src;
+          return {
+            name: src.name,
+            code: src.code.replace(
+              /public\s+static\s+final\s+boolean\s+DEFAULT_EN\s*=\s*(?:true|false)\s*;/,
+              'public static final boolean DEFAULT_EN = ' + (defaultEn ? 'true' : 'false') + ';'
+            )
+          };
+        });
+        var compiled = window.J2MECompiler.compileSources(patchedSources);
         var factory = new Function('J', compiled.js);
         var classes = factory(window.J2ME);
 
@@ -162,7 +173,7 @@
         activeMidlet = midlet;
         loadingOverlay.classList.add('hidden');
         midlet.startApp();
-        setStatus(sources.length + '/' + sources.length + ' .java · J2ME готов', 'ok');
+        setStatus(sources.length + '/' + sources.length + ' .java · ' + (defaultEn ? 'ENG' : 'RUS') + ' · J2ME готов', 'ok');
       })
       .catch(function (err) {
         console.error(err);
@@ -185,6 +196,20 @@
       screenWrap.style.width = w + 'px';
       screenWrap.style.height = h + 'px';
       window.J2ME.setScreenSize(w, h);
+    });
+  }
+
+  // Language switcher (sets MenuUI.DEFAULT_EN before compiling/reloading src)
+  var langButtons = document.querySelectorAll('.lang-btn');
+  for (var li = 0; li < langButtons.length; li++) {
+    langButtons[li].addEventListener('click', function () {
+      var nextEn = this.getAttribute('data-lang') === 'en';
+      for (var k = 0; k < langButtons.length; k++) langButtons[k].classList.remove('active');
+      this.classList.add('active');
+      if (nextEn !== defaultEn) {
+        defaultEn = nextEn;
+        boot();
+      }
     });
   }
 

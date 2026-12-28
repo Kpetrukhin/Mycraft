@@ -3160,8 +3160,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 else midlet.destroyApp(true);
             }
         } else if (state == ST_SETTINGS) {
-            int langOff = MenuUI.SINGLE_LANG ? 0 : 1;
-            int maxOpt = (settingsFromPause && cheatsEnabled ? 10 : 9) + langOff;
+            int maxOpt = (settingsFromPause && cheatsEnabled) ? 10 : 9;
             if (keyCode == KEY_POUND) { state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
             if (action == UP) settingsIdx = (settingsIdx + maxOpt - 1) % maxOpt;
             else if (action == DOWN) settingsIdx = (settingsIdx + 1) % maxOpt;
@@ -3174,8 +3173,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 else if (settingsIdx == 5) midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD);
                 else if (settingsIdx == 6) camTapMode = !camTapMode;
                 else if (settingsIdx == 7) cheatsEnabled = !cheatsEnabled;
-                else if (!MenuUI.SINGLE_LANG && settingsIdx == 8) MenuUI.setLanguage(!MenuUI.isEn());
-                else if (settingsIdx == 8 + langOff && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
+                else if (settingsIdx == 8 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
                 else state = settingsFromPause ? ST_PAUSE : ST_MENU;
             }
         } else if (state == ST_CHEATS) {

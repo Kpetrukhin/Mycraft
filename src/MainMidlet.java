@@ -6,7 +6,6 @@ public class MainMidlet extends MIDlet implements CommandListener {
     private TextBox activeBox;
     private Command cmdOk = new Command("OK", Command.OK, 1);
     private Command cmdCancel = new Command(MenuUI.tr("Отмена", "Cancel"), Command.CANCEL, 2);
-    private boolean cmdCancelEn = MenuUI.isEn();
     private int inputTarget = 0;
 
     public void startApp() {
@@ -19,10 +18,6 @@ public class MainMidlet extends MIDlet implements CommandListener {
 
     public void openInput(String title, String initial, int maxLen, boolean numeric, int target) {
         this.inputTarget = target;
-        if (!MenuUI.SINGLE_LANG && cmdCancelEn != MenuUI.isEn()) {
-            cmdCancelEn = MenuUI.isEn();
-            cmdCancel = new Command(MenuUI.tr("Отмена", "Cancel"), Command.CANCEL, 2);
-        }
         int mode = numeric ? TextField.NUMERIC : TextField.ANY;
         activeBox = new TextBox(title, initial, maxLen, mode);
         activeBox.addCommand(cmdOk);

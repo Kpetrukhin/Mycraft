@@ -3,14 +3,13 @@ import java.util.Vector;
 
 public class MenuUI {
     public static Image bgTile = null;
-    public static final boolean SINGLE_LANG = false; // build script sets true for RUS/ENG-only JAR
-    public static final boolean DEFAULT_EN = false;  // build script sets true for ENG, false for RUS
-    private static boolean dynLangEn = DEFAULT_EN;
+    public static final boolean SINGLE_LANG = true;
+    public static final boolean DEFAULT_EN = false;
 
     public static final int BLOCK_COUNT = 70;
     public static final int ITEM_COUNT = 91;
 
-    public static final String[] BLOCK_NAMES = (!SINGLE_LANG || !DEFAULT_EN) ? WorldGen.splitChar(
+    public static final String[] BLOCK_NAMES = !DEFAULT_EN ? WorldGen.splitChar(
         "|Трава|Земля|Камень|Дуб|Листва дуба|Берёза|Листва берёзы|Печка|Алмазная руда|Железная руда|" +
         "Угольная руда|Булыжник|Доски|Песок|Деревян. блок|Верстак|Железн. блок|Вода|Сундук|Печка|" +
         "Гравий|Кирпичи|Глина|Алмазн. блок|Сухая пашня|Мокрая пашня|Песчаник|Гладк. песчаник|Бедрок|" +
@@ -20,7 +19,7 @@ public class MenuUI {
         "Блок рудн. железа|Незер-кварц. руда|Кварцевый блок|Кварцевая колонна|Кварц. кирпичи|Эндерняк|" +
         "Спавнер мобов|Саженец дуба|Паутина|Рамка портала Энда|Рамка Энда (око)|Портал Энда", '|') : null;
 
-    public static final String[] BLOCK_NAMES_EN = (!SINGLE_LANG || DEFAULT_EN) ? WorldGen.splitChar(
+    public static final String[] BLOCK_NAMES_EN = DEFAULT_EN ? WorldGen.splitChar(
         "|Grass|Dirt|Stone|Oak Log|Oak Leaves|Birch Log|Birch Leaves|Furnace|Diamond Ore|Iron Ore|" +
         "Coal Ore|Cobblestone|Oak Planks|Sand|Birch Planks|Crafting Table|Iron Block|Water|Chest|Furnace|" +
         "Gravel|Bricks|Clay|Diamond Block|Dry Farmland|Wet Farmland|Sandstone|Smooth Sandstone|Bedrock|" +
@@ -38,7 +37,7 @@ public class MenuUI {
         67, 68, 69, 29
     };
 
-    public static final String[] ITEM_NAMES = (!SINGLE_LANG || !DEFAULT_EN) ? WorldGen.splitChar(
+    public static final String[] ITEM_NAMES = !DEFAULT_EN ? WorldGen.splitChar(
         "Палка|Яйцо: Курица|Дер. топор|Дер. мотыга|Желез. топор|Ведро воды|Алмаз. поножи|Алмаз. нагрудник|" +
         "Перо|Яйцо: Свинья|Дер. кирка|Дер. лопата|Желез. мотыга|Пустое ведро|Алмаз. меч|Алмаз. ботинки|" +
         "Сырая свинина|Кам. лопата|Кам. топор|Дер. меч|Желез. кирка|Древ. уголь|Алмаз. кирка|Алмаз. лопата|" +
@@ -51,7 +50,7 @@ public class MenuUI {
         "Золотые ботинки|Золотой меч|Золотая лопата|Золотая кирка|Золотая мотыга|Золотой топор|" +
         "Золотой самородок|Золотой слиток|Рудное золото||Яйцо: Магма-куб|Кристалл Края", '|') : null;
 
-    public static final String[] ITEM_NAMES_EN = (!SINGLE_LANG || DEFAULT_EN) ? WorldGen.splitChar(
+    public static final String[] ITEM_NAMES_EN = DEFAULT_EN ? WorldGen.splitChar(
         "Stick|Egg: Chicken|Wood Axe|Wood Hoe|Iron Axe|Water Bucket|Diamond Legs|Diamond Chest|" +
         "Feather|Egg: Pig|Wood Pickaxe|Wood Shovel|Iron Hoe|Bucket|Diamond Sword|Diamond Boots|" +
         "Raw Porkchop|Stone Shovel|Stone Axe|Wood Sword|Iron Pickaxe|Charcoal|Diamond Pickaxe|Diamond Shovel|" +
@@ -66,7 +65,7 @@ public class MenuUI {
 
     // Все 82 уникальных предмета (автоматически из непустых имён)
     public static final int[] CREATIVE_ITEMS = buildCreativeItems(
-        SINGLE_LANG ? (DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES) : ITEM_NAMES
+        DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES
     );
 
     private static int[] buildCreativeItems(String[] names) {
@@ -134,48 +133,17 @@ public class MenuUI {
     public String chatDraft = "";
     public int chatSugIdx = 0;
 
-    public static boolean isEn() {
-        return SINGLE_LANG ? DEFAULT_EN : dynLangEn;
-    }
-
     public static String tr(String ru, String en) {
-        if (SINGLE_LANG) return DEFAULT_EN ? en : ru;
-        return dynLangEn ? en : ru;
-    }
-
-    public static void setLanguage(boolean en) {
-        if (SINGLE_LANG) return;
-        dynLangEn = en;
-        applyMsgLanguage(en);
-        try {
-            WorldGen.saveSingleRecord("cfg_lang", new byte[]{ (byte) (en ? 1 : 0) });
-        } catch (Throwable t) {}
+        return DEFAULT_EN ? en : ru;
     }
 
     public static void loadLanguage() {
-        if (SINGLE_LANG) {
-            applyMsgLanguage(DEFAULT_EN);
-            return;
-        }
-        boolean en = DEFAULT_EN;
-        try {
-            byte[] rec = WorldGen.loadLatestRecord("cfg_lang");
-            if (rec != null && rec.length >= 1) en = (rec[0] != 0);
-        } catch (Throwable t) {}
-        dynLangEn = en;
-        applyMsgLanguage(en);
+        applyMsgLanguage();
     }
 
     public static String getItemName(int id) {
-        String[] blocks;
-        String[] items;
-        if (SINGLE_LANG) {
-            blocks = DEFAULT_EN ? BLOCK_NAMES_EN : BLOCK_NAMES;
-            items = DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES;
-        } else {
-            blocks = dynLangEn ? BLOCK_NAMES_EN : BLOCK_NAMES;
-            items = dynLangEn ? ITEM_NAMES_EN : ITEM_NAMES;
-        }
+        String[] blocks = DEFAULT_EN ? BLOCK_NAMES_EN : BLOCK_NAMES;
+        String[] items = DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES;
         if (id >= 1 && id < blocks.length) return blocks[id];
         if (id >= 101 && (id - 101) < items.length) return items[id - 101];
         return MenuUI.tr("Предмет #", "Item #") + id;
@@ -368,7 +336,7 @@ public class MenuUI {
         clearBg(g, sw, sh, MenuUI.tr("НАСТРОЙКИ", "SETTINGS"));
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
         boolean sc = inGame && cheats;
-        int n = (sc ? 10 : 9) + (SINGLE_LANG ? 0 : 1);
+        int n = sc ? 10 : 9;
         String[] l = new String[n];
         int k = 0;
         String on = MenuUI.tr("ВКЛ", "ON");
@@ -381,7 +349,6 @@ public class MenuUI {
         l[k++] = MenuUI.tr("ЛОДы: ", "LODs: ") + lodDist + " [OK]";
         l[k++] = MenuUI.tr("Камера: ", "Camera: ") + (camTapMode ? MenuUI.tr("Тыканье", "Tap") : MenuUI.tr("Зажатие", "Hold"));
         l[k++] = MenuUI.tr("Читы: ", "Cheats: ") + (cheats ? on : off);
-        if (!SINGLE_LANG) l[k++] = MenuUI.tr("Язык: RUS", "Language: ENG");
         if (sc) l[k++] = MenuUI.tr("Меню читов", "Cheats Menu");
         l[k++] = MenuUI.tr("Назад", "Back");
         int step = sh >= 235 ? 20 : (sh >= 210 ? 18 : 17);
@@ -744,7 +711,7 @@ public class MenuUI {
         g.drawString(text, 18, y + 3, Graphics.TOP | Graphics.LEFT);
     }
 
-    public static void applyMsgLanguage(boolean en) {
+    public static void applyMsgLanguage() {
         MSG_CHEATS_DISABLED = MenuUI.tr("Читы выключены в настройках!", "Cheats are disabled in settings!");
         MSG_USAGE_GM = MenuUI.tr("Исп: /gm <0|1|s|c>", "Use: /gm <0|1|s|c>");
         MSG_MODE_SURVIVAL = MenuUI.tr("Режим: Выживание", "Mode: Survival");

@@ -74,7 +74,7 @@ body {
   background: rgba(217, 82, 82, 0.2);
 }
 
-.res-group {
+.res-group, .lang-group {
   display: flex;
   gap: 4px;
   background: rgba(0, 0, 0, 0.28);
@@ -82,7 +82,7 @@ body {
   border-radius: 10px;
 }
 
-.res-btn, .reload-btn {
+.res-btn, .lang-btn, .reload-btn {
   border: 0;
   border-radius: 7px;
   padding: 5px 9px;
@@ -94,12 +94,12 @@ body {
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.res-btn:hover, .reload-btn:hover {
+.res-btn:hover, .lang-btn:hover, .reload-btn:hover {
   color: var(--text-main);
   background: rgba(255, 255, 255, 0.08);
 }
 
-.res-btn.active {
+.res-btn.active, .lang-btn.active {
   color: #fff;
   background: #2f7d4b;
 }
