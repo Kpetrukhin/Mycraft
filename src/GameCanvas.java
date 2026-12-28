@@ -331,7 +331,7 @@ public class GameCanvas extends Canvas implements Runnable {
         float vx = (rnd.nextFloat() - 0.5f) * 0.22f;
         float vz = (rnd.nextFloat() - 0.5f) * 0.22f;
         float vyDrop = 0.14f + rnd.nextFloat() * 0.08f;
-        DroppedItem d = new DroppedItem(itemId, px, py + 0.6f, pz, vx, vyDrop, vz);
+        Mob d = Mob.createDrop(itemId, px, py + 0.6f, pz, vx, vyDrop, vz);
         d.count = count;
         d.isDeathDrop = true;
         drops.addElement(d);
@@ -362,7 +362,7 @@ public class GameCanvas extends Canvas implements Runnable {
         invCount[slot]--;
         if (invCount[slot] <= 0) { invCount[slot] = 0; invItem[slot] = 0; }
         float sin = (float) Math.sin(yaw), cos = (float) Math.cos(yaw);
-        drops.addElement(new DroppedItem(id, px + sin * 0.7f, py + getEyeHeight() - 0.2f, pz + cos * 0.7f, sin * 0.18f, 0.12f, cos * 0.18f));
+        drops.addElement(Mob.createDrop(id, px + sin * 0.7f, py + getEyeHeight() - 0.2f, pz + cos * 0.7f, sin * 0.18f, 0.12f, cos * 0.18f));
     }
 
     private int getMaxStack(int id) {
@@ -406,7 +406,7 @@ public class GameCanvas extends Canvas implements Runnable {
         int loadedRSq = renderDist * renderDist;
         int count = 0;
         for (int i = arrows.size() - 1; i >= 0; i--) {
-            Arrow a = (Arrow) arrows.elementAt(i);
+            Mob a = (Mob) arrows.elementAt(i);
             float dx = a.x - px;
             float dz = a.z - pz;
             if (dx * dx + dz * dz <= loadedRSq) count++;
@@ -1009,7 +1009,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         byte crop = getBlock(fx, fy + 1, fz);
                         if (crop >= 40 && crop <= 43) {
                             setBlock(fx, fy + 1, fz, (byte) 0);
-                            drops.addElement(new DroppedItem(151, fx + 0.5f, fy + 1.2f, fz + 0.5f, 0f, 0.15f, 0f));
+                            drops.addElement(Mob.createDrop(151, fx + 0.5f, fy + 1.2f, fz + 0.5f, 0f, 0.15f, 0f));
                         }
                     }
                 }
@@ -1080,13 +1080,13 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (dropId > 0) {
                         float vx = (rnd.nextFloat() - 0.5f) * 0.12f;
                         float vz = (rnd.nextFloat() - 0.5f) * 0.12f;
-                        drops.addElement(new DroppedItem(dropId, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, vx, 0.18f, vz));
+                        drops.addElement(Mob.createDrop(dropId, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, vx, 0.18f, vz));
                     }
                     if (targetBlk == 43) {
-                        drops.addElement(new DroppedItem(151, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, 0.06f, 0.18f, 0f));
+                        drops.addElement(Mob.createDrop(151, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, 0.06f, 0.18f, 0f));
                     }
                     if ((targetBlk == 5 || targetBlk == 7) && rnd.nextInt(6) == 0) {
-                        drops.addElement(new DroppedItem(138, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, 0f, 0.18f, 0f));
+                        drops.addElement(Mob.createDrop(138, hitX + 0.5f, hitY + 0.3f, hitZ + 0.5f, 0f, 0.18f, 0f));
                     }
                 }
                 breakTicks = 0;
@@ -1100,21 +1100,21 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private void handleMobKilled(Mob m) {
         if (m.type == Mob.TYPE_CHICKEN) {
-            drops.addElement(new DroppedItem(133, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(109, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
+            drops.addElement(Mob.createDrop(133, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+            if (rnd.nextInt(2) == 0) drops.addElement(Mob.createDrop(109, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
         } else if (m.type == Mob.TYPE_PIG) {
-            drops.addElement(new DroppedItem(117, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+            drops.addElement(Mob.createDrop(117, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
         } else if (m.type == Mob.TYPE_ZOMBIE) {
-            drops.addElement(new DroppedItem(139, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Гнилая плоть
+            drops.addElement(Mob.createDrop(139, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Гнилая плоть
         } else if (m.type == Mob.TYPE_SKELETON) {
-            drops.addElement(new DroppedItem(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
-            if (rnd.nextInt(2) == 0) drops.addElement(new DroppedItem(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
+            drops.addElement(Mob.createDrop(155, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f));
+            if (rnd.nextInt(2) == 0) drops.addElement(Mob.createDrop(147, m.x, m.y + 0.3f, m.z, 0.05f, 0.2f, 0f));
         } else if (m.type == Mob.TYPE_MAGMA) {
-            drops.addElement(new DroppedItem(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
+            drops.addElement(Mob.createDrop(178, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Сгусток магмы
         } else if (m.type == Mob.TYPE_ENDERMAN) {
-            drops.addElement(new DroppedItem(176, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Жемчуг Края
+            drops.addElement(Mob.createDrop(176, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Жемчуг Края
         } else if (m.type == Mob.TYPE_SPIDER) {
-            drops.addElement(new DroppedItem(162, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Нить
+            drops.addElement(Mob.createDrop(162, m.x, m.y + 0.3f, m.z, 0f, 0.2f, 0f)); // Нить
         } else if (m.type == Mob.TYPE_DRAGON) {
             if (inEnd) {
                 endDragonDefeated = true;
@@ -1486,7 +1486,7 @@ public class GameCanvas extends Canvas implements Runnable {
                             if (dist <= 5.2f && m.attackCooldown == 0) {
                                 float dy = (py + 1.1f) - (m.y + 1.25f);
                                 float spdA = 0.45f;
-                                arrows.addElement(new Arrow(m.x, m.y + 1.25f, m.z,
+                                arrows.addElement(Mob.createArrow(m.x, m.y + 1.25f, m.z,
                                     (toPx / dist) * spdA, (dy / dist) * spdA + 0.04f, (toPz / dist) * spdA, false));
                                 m.attackCooldown = 35;
                             }
@@ -1532,7 +1532,7 @@ public class GameCanvas extends Canvas implements Runnable {
                             if (dist <= 5.2f && m.attackCooldown == 0) {
                                 float dy = (py + 1.1f) - (m.y + 1.25f);
                                 float spdA = 0.45f;
-                                arrows.addElement(new Arrow(m.x, m.y + 1.25f, m.z,
+                                arrows.addElement(Mob.createArrow(m.x, m.y + 1.25f, m.z,
                                     (toPx / dist) * spdA, (dy / dist) * spdA + 0.04f, (toPz / dist) * spdA, false));
                                 m.attackCooldown = 35;
                             }
@@ -1794,7 +1794,7 @@ public class GameCanvas extends Canvas implements Runnable {
     }
         private void updateArrows() {
         for (int i = arrows.size() - 1; i >= 0; i--) {
-            Arrow a = (Arrow) arrows.elementAt(i);
+            Mob a = (Mob) arrows.elementAt(i);
             a.ageTicks++;
             a.vy -= 0.015f;
             a.x += a.vx;
@@ -2854,7 +2854,7 @@ public class GameCanvas extends Canvas implements Runnable {
                             float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
                             float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
                             float spdA = 0.65f;
-                            arrows.addElement(new Arrow(
+                            arrows.addElement(Mob.createArrow(
                                 px + sinY * 0.4f, py + getEyeHeight() - 0.1f, pz + cosY * 0.4f,
                                 sinY * cosP * spdA, -sinP * spdA + 0.05f, cosY * cosP * spdA, true
                             ));
@@ -3399,7 +3399,7 @@ public class GameCanvas extends Canvas implements Runnable {
             vz = (dz / dist) * speed;
         }
 
-        DroppedItem eye = new DroppedItem(177, sx, sy, sz, vx, vy, vz);
+        Mob eye = Mob.createDrop(177, sx, sy, sz, vx, vy, vz);
         eye.isFlyingEye = true;
         eye.targetX = tx;
         eye.targetY = ty;
@@ -3419,12 +3419,12 @@ public class GameCanvas extends Canvas implements Runnable {
         int loadedDrops = 0;
         int dropsSize = drops.size();
         for (int i = 0; i < dropsSize; i++) {
-            DroppedItem d = (DroppedItem) drops.elementAt(i);
+            Mob d = (Mob) drops.elementAt(i);
             if (!d.isFlyingEye && !d.isDeathDrop && isInLoadedZone(d.x, d.z)) loadedDrops++;
         }
         int idx = 0;
         while (loadedDrops > maxEntities && idx < drops.size()) {
-            DroppedItem d = (DroppedItem) drops.elementAt(idx);
+            Mob d = (Mob) drops.elementAt(idx);
             if (!d.isFlyingEye && !d.isDeathDrop && isInLoadedZone(d.x, d.z)) {
                 drops.removeElementAt(idx);
                 loadedDrops--;
@@ -3433,7 +3433,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
         for (int i = drops.size() - 1; i >= 0; i--) {
-            DroppedItem d = (DroppedItem) drops.elementAt(i);
+            Mob d = (Mob) drops.elementAt(i);
             if (d.isFlyingEye) {
                 d.ageTicks++;
                 d.x += d.vx;

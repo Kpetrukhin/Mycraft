@@ -934,12 +934,12 @@ public class Renderer3D {
 
         int dropCount = drops.size();
         for (int i = 0; i < dropCount; i++) {
-            drawDropSprite((DroppedItem) drops.elementAt(i), px, eyeY, pz, sinY, cosY, sinP, cosP, fov, liveDayLight);
+            drawDropSprite((Mob) drops.elementAt(i), px, eyeY, pz, sinY, cosY, sinP, cosP, fov, liveDayLight);
         }
 
         int arrowCount = arrows.size();
         for (int i = 0; i < arrowCount; i++) {
-            Arrow a = (Arrow) arrows.elementAt(i);
+            Mob a = (Mob) arrows.elementAt(i);
             float dx0 = a.x - px, dy0 = a.y - eyeY, dz0 = a.z - pz;
             float rx0 = dx0 * cosY - dz0 * sinY, rz0t = dx0 * sinY + dz0 * cosY;
             float ry0 = dy0 * cosP + rz0t * sinP, rz0 = -dy0 * sinP + rz0t * cosP;
@@ -1283,7 +1283,7 @@ public class Renderer3D {
         return (dx * dx + dz * dz) > texDistSq;
     }
 
-    private void drawDropSprite(DroppedItem d, float ex, float ey, float ez,
+    private void drawDropSprite(Mob d, float ex, float ey, float ez,
                                 float sinY, float cosY, float sinP, float cosP, float fov, float light) {
         boolean flyingEye = d.isFlyingEye;
         float bob = flyingEye ? 0f : (float) Math.sin(d.ageTicks * 0.2f) * 0.06f;

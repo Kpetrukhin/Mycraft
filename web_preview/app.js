@@ -7,9 +7,7 @@
   'use strict';
 
   var JAVA_FILES = [
-    'Arrow.java',
     'ChatSystem.java',
-    'DroppedItem.java',
     'EndGen.java',
     'GameCanvas.java',
     'MainMidlet.java',

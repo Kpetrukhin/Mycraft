@@ -11,9 +11,15 @@ public class Mob {
     public static final int TYPE_DRAGON = 9;
     public static final int DRAGON_MAX_HP = 100;
 
+    public static final byte ENTITY_MOB = 0;
+    public static final byte ENTITY_DROP = 1;
+    public static final byte ENTITY_ARROW = 2;
+
+    public byte entityType = ENTITY_MOB;
     public int type;
+    public int itemId = 0;
     public float x, y, z;
-    public float vy = 0f;
+    public float vx = 0f, vy = 0f, vz = 0f;
     public float yaw = 0f;
     public float width, height, depth;
     public float frontWidth;
@@ -28,51 +34,111 @@ public class Mob {
     public int dragonState = 0; // 0=полёт, 1=подлёт к центру, 2=сидит на центре, 3=взлёт
     public int dragonTimer = 0;
     public float dragonAngle = 0f;
-    public float targetX, targetZ;
+    public float targetX, targetY = 0f, targetZ;
     public boolean onGround = false;
     public boolean isFlying = false;
+    public int ageTicks = 0;
+    public boolean fromPlayer = false;
+    public boolean isFlyingEye = false;
+    public int count = 1;
+    public boolean isDeathDrop = false;
 
     public Mob(int type, float x, float y, float z) {
+        this.entityType = ENTITY_MOB;
         this.type = type;
         this.x = x;
         this.y = y;
         this.z = z;
         this.targetX = x;
         this.targetZ = z;
-        if (type == TYPE_CHICKEN) {
-            this.width = 0.45f; this.height = 0.55f; this.depth = 0.45f; this.hp = 4;
-        } else if (type == TYPE_PIG) {
-            this.width = 0.65f; this.height = 0.65f; this.depth = 0.85f; this.hp = 10;
-        } else if (type == TYPE_ZOMBIE) {
-            this.width = 0.60f; this.height = 1.65f; this.depth = 0.45f; this.hp = 20;
-        } else if (type == TYPE_SKELETON) {
-            // Скелет: 16 в высоту, 6 в ширину, 4 в длину
-            this.width = 0.45f; this.height = 1.65f; this.depth = 0.32f; this.hp = 20;
-        } else if (type == TYPE_BLAZE) {
-            this.width = 0.65f; this.height = 1.65f; this.depth = 0.65f; this.hp = 20;
-        } else if (type == TYPE_MAGMA) {
-            this.width = 0.70f; this.height = 0.70f; this.depth = 0.70f; this.hp = 16;
-        } else if (type == TYPE_ENDERMAN) {
-            // Эндермен: 24 в высоту, 7 в ширину и длину
-            this.width = 0.70f; this.height = 2.40f; this.depth = 0.70f; this.hp = 40;
-        } else if (type == TYPE_SPIDER) {
-            // Паук: 6 в высоту, 20 в ширину, 24 в длину
-            this.width = 2.00f; this.height = 0.60f; this.depth = 2.40f; this.hp = 16;
-            this.webCooldown = 160;
-        } else if (type == TYPE_CRYSTAL) {
-            // Эндер кристалл: куб 16x16 пикселей (1x1x1 блок), 1 HP
-            this.width = 1.00f; this.height = 1.00f; this.depth = 1.00f; this.hp = 1;
-        } else if (type == TYPE_DRAGON) {
-            // Эндер дракон: трапеция, перед 6h x 8w, зад 6h x 24w, длина 36, 100 HP
-            this.frontWidth = 0.80f;
-            this.width = 2.40f; this.height = 0.60f; this.depth = 3.60f; this.hp = DRAGON_MAX_HP;
-            this.isFlying = true;
-            this.dragonState = 0;
-            this.dragonTimer = 260;
-        } else {
-            this.width = 0.70f; this.height = 0.70f; this.depth = 0.70f; this.hp = 16;
+        if (type >= 0) {
+            if (type == TYPE_CHICKEN) {
+                this.width = 0.45f; this.height = 0.55f; this.depth = 0.45f; this.hp = 4;
+            } else if (type == TYPE_PIG) {
+                this.width = 0.65f; this.height = 0.65f; this.depth = 0.85f; this.hp = 10;
+            } else if (type == TYPE_ZOMBIE) {
+                this.width = 0.60f; this.height = 1.65f; this.depth = 0.45f; this.hp = 20;
+            } else if (type == TYPE_SKELETON) {
+                // Скелет: 16 в высоту, 6 в ширину, 4 в длину
+                this.width = 0.45f; this.height = 1.65f; this.depth = 0.32f; this.hp = 20;
+            } else if (type == TYPE_BLAZE) {
+                this.width = 0.65f; this.height = 1.65f; this.depth = 0.65f; this.hp = 20;
+            } else if (type == TYPE_MAGMA) {
+                this.width = 0.70f; this.height = 0.70f; this.depth = 0.70f; this.hp = 16;
+            } else if (type == TYPE_ENDERMAN) {
+                // Эндермен: 24 в высоту, 7 в ширину и длину
+                this.width = 0.70f; this.height = 2.40f; this.depth = 0.70f; this.hp = 40;
+            } else if (type == TYPE_SPIDER) {
+                // Паук: 6 в высоту, 20 в ширину, 24 в длину
+                this.width = 2.00f; this.height = 0.60f; this.depth = 2.40f; this.hp = 16;
+                this.webCooldown = 160;
+            } else if (type == TYPE_CRYSTAL) {
+                // Эндер кристалл: куб 16x16 пикселей (1x1x1 блок), 1 HP
+                this.width = 1.00f; this.height = 1.00f; this.depth = 1.00f; this.hp = 1;
+            } else if (type == TYPE_DRAGON) {
+                // Эндер дракон: трапеция, перед 6h x 8w, зад 6h x 24w, длина 36, 100 HP
+                this.frontWidth = 0.80f;
+                this.width = 2.40f; this.height = 0.60f; this.depth = 3.60f; this.hp = DRAGON_MAX_HP;
+                this.isFlying = true;
+                this.dragonState = 0;
+                this.dragonTimer = 260;
+            } else {
+                this.width = 0.70f; this.height = 0.70f; this.depth = 0.70f; this.hp = 16;
+            }
+            if (type != TYPE_DRAGON) this.frontWidth = this.width;
         }
-        if (type != TYPE_DRAGON) this.frontWidth = this.width;
+    }
+
+    public Mob(int id, float x, float y, float z, float vx, float vy, float vz) {
+        this.entityType = ENTITY_DROP;
+        this.itemId = id;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.vx = vx;
+        this.vy = vy;
+        this.vz = vz;
+        this.ageTicks = 0;
+        this.isFlyingEye = false;
+        this.count = 1;
+        this.isDeathDrop = false;
+    }
+
+    public Mob(float x, float y, float z, float vx, float vy, float vz, boolean fromPlayer) {
+        this.entityType = ENTITY_ARROW;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.vx = vx;
+        this.vy = vy;
+        this.vz = vz;
+        this.ageTicks = 0;
+        this.fromPlayer = fromPlayer;
+    }
+
+    public static Mob createDrop(int id, float x, float y, float z, float vx, float vy, float vz) {
+        Mob d = new Mob(-1, x, y, z);
+        d.entityType = ENTITY_DROP;
+        d.itemId = id;
+        d.vx = vx;
+        d.vy = vy;
+        d.vz = vz;
+        d.ageTicks = 0;
+        d.isFlyingEye = false;
+        d.count = 1;
+        d.isDeathDrop = false;
+        return d;
+    }
+
+    public static Mob createArrow(float x, float y, float z, float vx, float vy, float vz, boolean fromPlayer) {
+        Mob a = new Mob(-1, x, y, z);
+        a.entityType = ENTITY_ARROW;
+        a.vx = vx;
+        a.vy = vy;
+        a.vz = vz;
+        a.ageTicks = 0;
+        a.fromPlayer = fromPlayer;
+        return a;
     }
 
     public boolean isHostile() {
