@@ -7,7 +7,6 @@
   'use strict';
 
   var JAVA_FILES = [
-    'ChatSystem.java',
     'EndGen.java',
     'GameCanvas.java',
     'MainMidlet.java',
@@ -15,7 +14,6 @@
     'Mob.java',
     'NetherGen.java',
     'Renderer3D.java',
-    'ScreenMessage.java',
     'WaterSystem.java',
     'WorldGen.java'
   ];

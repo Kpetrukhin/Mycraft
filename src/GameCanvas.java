@@ -15,7 +15,7 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private MainMidlet midlet;
     private Renderer3D renderer;
-    private ChatSystem chat = new ChatSystem();
+    private MenuUI chat = new MenuUI();
     private Random rnd = new Random();
     public volatile boolean running = true;
     private int state = ST_MENU;
@@ -199,8 +199,8 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (target == INP_HUD_SIZE) {
             try { hudSize = Math.max(50, Math.min(300, Integer.parseInt(tr))); } catch (Exception e) {}
         } else if (target == INP_CHAT) {
-            chat.draft = text;
-            chat.sugIdx = 0;
+            chat.chatDraft = text;
+            chat.chatSugIdx = 0;
         }
     }
 
@@ -1120,7 +1120,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 endDragonDefeated = true;
                 setEndReturnPortalLit(true);
             }
-            ScreenMessage.show(ScreenMessage.MSG_DRAGON_DEFEATED);
+            MenuUI.showMsg(MenuUI.MSG_DRAGON_DEFEATED);
         }
     }
 
@@ -2031,7 +2031,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
         portalUpdating = false;
-        ScreenMessage.show(ScreenMessage.MSG_PORTAL_LIT);
+        MenuUI.showMsg(MenuUI.MSG_PORTAL_LIT);
         return true;
     }
 
@@ -2102,7 +2102,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     }
                 }
                 portalUpdating = false;
-                ScreenMessage.show(ScreenMessage.MSG_END_PORTAL_LIT);
+                MenuUI.showMsg(MenuUI.MSG_END_PORTAL_LIT);
                 return true;
             }
         }
@@ -2316,7 +2316,7 @@ public class GameCanvas extends Canvas implements Runnable {
             chestStorage = netherChests;
             if (freshlyGenerated || spawners.size() == 0) scanSpawners();
             ensurePortalAt(minX, minY, minZ, axisX, pw, ph);
-            ScreenMessage.show(ScreenMessage.MSG_ENTER_NETHER);
+            MenuUI.showMsg(MenuUI.MSG_ENTER_NETHER);
         } else {
             netherBlocks = blocks;
             inNether = false;
@@ -2331,7 +2331,7 @@ public class GameCanvas extends Canvas implements Runnable {
             spawners = overworldSpawners;
             chestStorage = overworldChests;
             ensurePortalAt(minX, minY, minZ, axisX, pw, ph);
-            ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
+            MenuUI.showMsg(MenuUI.MSG_ENTER_OVERWORLD);
         }
 
         renderer.markVisDirty();
@@ -2532,7 +2532,7 @@ public class GameCanvas extends Canvas implements Runnable {
             pz = EndGen.spawnZ + 0.5f;
             yaw = 3.14159f;
             pitch = 0.08f;
-            ScreenMessage.show(ScreenMessage.MSG_ENTER_END);
+            MenuUI.showMsg(MenuUI.MSG_ENTER_END);
         } else {
             endBlocks = blocks;
             inEnd = false;
@@ -2546,7 +2546,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 arrows = netherArrows;
                 spawners = netherSpawners;
                 chestStorage = netherChests;
-                ScreenMessage.show(ScreenMessage.MSG_ENTER_NETHER);
+                MenuUI.showMsg(MenuUI.MSG_ENTER_NETHER);
             } else {
                 inNether = false;
                 if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
@@ -2556,7 +2556,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 arrows = overworldArrows;
                 spawners = overworldSpawners;
                 chestStorage = overworldChests;
-                ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
+                MenuUI.showMsg(MenuUI.MSG_ENTER_OVERWORLD);
             }
             waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
             rebuildRoofHeight();
@@ -2859,10 +2859,10 @@ public class GameCanvas extends Canvas implements Runnable {
                                 sinY * cosP * spdA, -sinP * spdA + 0.05f, cosY * cosP * spdA, true
                             ));
                         } else {
-                            ScreenMessage.show(ScreenMessage.MSG_NO_ARROWS);
+                            MenuUI.showMsg(MenuUI.MSG_NO_ARROWS);
                         }
                     } else {
-                        ScreenMessage.show(ScreenMessage.arrowLimit(maxEntities));
+                        MenuUI.showMsg(MenuUI.arrowLimit(maxEntities));
                     }
                     return;
                 }
@@ -2893,12 +2893,12 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (hitX != -1 && getBlock(hitX, hitY, hitZ) == 64) {
                         setSpawnerMob(hitX, hitY, hitZ, eggMobType);
                         if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
-                        ScreenMessage.show(ScreenMessage.MSG_SPAWNER_SET);
+                        MenuUI.showMsg(MenuUI.MSG_SPAWNER_SET);
                         return;
                     }
                     if (placeX != -1) {
                         if (countMobsInLoadedZone() >= maxEntities) {
-                            ScreenMessage.show(ScreenMessage.entityLimit(maxEntities));
+                            MenuUI.showMsg(MenuUI.entityLimit(maxEntities));
                             return;
                         }
                         mobs.addElement(new Mob(eggMobType, placeX + 0.5f, placeY + 0.05f, placeZ + 0.5f));
@@ -2931,12 +2931,12 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (item == 191 && placeX != -1) {
                     byte belowBase = getBlock(placeX, placeY - 1, placeZ);
                     if (belowBase != 29 && belowBase != 30) {
-                        ScreenMessage.show(ScreenMessage.MSG_CRYSTAL_NEED_BASE);
+                        MenuUI.showMsg(MenuUI.MSG_CRYSTAL_NEED_BASE);
                         return;
                     }
                     if (!isPassableBlock(getBlock(placeX, placeY, placeZ))) return;
                     if (countMobsInLoadedZone() >= maxEntities) {
-                        ScreenMessage.show(ScreenMessage.entityLimit(maxEntities));
+                        MenuUI.showMsg(MenuUI.entityLimit(maxEntities));
                         return;
                     }
                     mobs.addElement(new Mob(Mob.TYPE_CRYSTAL, placeX + 0.5f, placeY, placeZ + 0.5f));
@@ -2956,7 +2956,7 @@ public class GameCanvas extends Canvas implements Runnable {
                             if (invCount[hotIdx] <= 0) { invCount[hotIdx] = 0; invItem[hotIdx] = 0; }
                         }
                         if (!tryLightEndPortal(hitX, hitY, hitZ)) {
-                            ScreenMessage.show(ScreenMessage.MSG_END_EYE_INSERTED);
+                            MenuUI.showMsg(MenuUI.MSG_END_EYE_INSERTED);
                         }
                     } else {
                         throwEnderEye(hotIdx);
@@ -3131,12 +3131,12 @@ public class GameCanvas extends Canvas implements Runnable {
 
         if (state == ST_CHAT) {
             if (keyCode == KEY_POUND) { state = ST_GAME; return; }
-            if (isRightSoft) { chat.insertSelectedSuggestion(); return; }
-            Vector sugs = chat.getFilteredSuggestions();
-            if (action == UP && sugs.size() > 0) chat.sugIdx = (chat.sugIdx + sugs.size() - 1) % sugs.size();
-            else if (action == DOWN && sugs.size() > 0) chat.sugIdx = (chat.sugIdx + 1) % sugs.size();
-            else if (keyCode == KEY_NUM5) { chat.submit(this); renderer.forceLightUpdate(); state = ST_GAME; }
-            else if (action == FIRE) midlet.openInput(MenuUI.isEn() ? "Chat / command" : "Чат / команда", chat.draft, 80, false, INP_CHAT);
+            if (isRightSoft) { chat.insertChatSuggestion(); return; }
+            Vector sugs = chat.getChatSuggestions();
+            if (action == UP && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + sugs.size() - 1) % sugs.size();
+            else if (action == DOWN && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + 1) % sugs.size();
+            else if (keyCode == KEY_NUM5) { chat.submitChat(this); renderer.forceLightUpdate(); state = ST_GAME; }
+            else if (action == FIRE) midlet.openInput(MenuUI.isEn() ? "Chat / command" : "Чат / команда", chat.chatDraft, 80, false, INP_CHAT);
             return;
         }
         if (state == ST_PAUSE) {
@@ -3148,7 +3148,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 else {
                     saveWorldState();
                     inWorldSession = false;
-                    ScreenMessage.clear();
+                    MenuUI.clearMsg();
                     state = ST_MENU;
                 }
             }
@@ -3258,8 +3258,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
-                    ScreenMessage.clear();
-                    if (loadFailed) ScreenMessage.show(MenuUI.isEn() ? "Failed to load world!" : "Ошибка загрузки мира!");
+                    MenuUI.clearMsg();
+                    if (loadFailed) MenuUI.showMsg(MenuUI.isEn() ? "Failed to load world!" : "Ошибка загрузки мира!");
                     state = ST_GAME;
                 }
             }
@@ -3311,8 +3311,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
-                    ScreenMessage.clear();
-                    if (!savedOk) ScreenMessage.show(lastSaveError);
+                    MenuUI.clearMsg();
+                    if (!savedOk) MenuUI.showMsg(lastSaveError);
                     state = ST_GAME;
                 }
             }
@@ -3382,7 +3382,7 @@ public class GameCanvas extends Canvas implements Runnable {
 
         int[] target = findNearestEndPortalFrame(sx, sy, sz);
         if (target == null) {
-            ScreenMessage.show(ScreenMessage.MSG_END_FRAME_NOT_FOUND);
+            MenuUI.showMsg(MenuUI.MSG_END_FRAME_NOT_FOUND);
             return;
         }
 

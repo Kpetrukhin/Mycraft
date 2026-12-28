@@ -76,6 +76,62 @@ public class MenuUI {
         return out;
     }
 
+    public static final long MSG_DURATION_MS = 2000L;
+    private static final int MSG_MAX_MESSAGES = 3;
+
+    // Шаблоны и тексты экранных сообщений (инициализируются в applyMsgLanguage)
+    public static String MSG_CHEATS_DISABLED;
+    public static String MSG_USAGE_GM;
+    public static String MSG_MODE_SURVIVAL;
+    public static String MSG_MODE_CREATIVE;
+    public static String MSG_UNKNOWN_MODE;
+    public static String MSG_TIME_SET;
+    public static String MSG_ERR_TIME;
+    public static String MSG_USAGE_TIME;
+    public static String MSG_USAGE_GIVE;
+    public static String MSG_UNKNOWN_BLOCK;
+    public static String MSG_GIVEN;
+    public static String MSG_USAGE_GAMERULE;
+    public static String MSG_USAGE_ENTITYCOUNT;
+    public static String MSG_USAGE_KEEPINVENTORY;
+    public static String MSG_KEEPINVENTORY_SET = "keepinventory = ";
+    public static String MSG_ERR_RANGE_2_256;
+    public static String MSG_ENTITYCOUNT_SET = "entitycount = ";
+    public static String MSG_ERR_NUM_2_256;
+    public static String MSG_UNKNOWN_RULE;
+    public static String MSG_UNKNOWN_CMD;
+    public static String MSG_PLAYER_PREFIX;
+    public static String MSG_ENTITY_LIMIT;
+    public static String MSG_ARROW_LIMIT;
+    public static String MSG_NO_ARROWS;
+    public static String MSG_SPAWNER_SET;
+    public static String MSG_PORTAL_LIT;
+    public static String MSG_ENTER_NETHER;
+    public static String MSG_ENTER_END;
+    public static String MSG_ENTER_OVERWORLD;
+    public static String MSG_USAGE_SUMMON;
+    public static String MSG_UNKNOWN_MOB;
+    public static String MSG_SUMMONED;
+    public static String MSG_CRYSTAL_NEED_BASE;
+    public static String MSG_DRAGON_DEFEATED;
+    public static String MSG_END_EYE_INSERTED;
+    public static String MSG_END_PORTAL_LIT;
+    public static String MSG_END_FRAME_NOT_FOUND;
+
+    private static String[] msgTexts = new String[MSG_MAX_MESSAGES];
+    private static long[] msgExpireTimes = new long[MSG_MAX_MESSAGES];
+    private static int msgCount = 0;
+
+    private static final String CHAT_NON_GIVE =
+        "/gm 0;/gm 1;/gm s;/gm c;/time set 0;/time set 6000;/time set 13000;/time set 18000;" +
+        "/gamerule entitycount 20;/gamerule entitycount 64;/gamerule keepinventory true;/gamerule keepinventory false;" +
+        "/summon chicken 1;/summon pig 1;/summon zombie 1;/summon skeleton 1;/summon blaze 1;/summon magma 1;" +
+        "/summon enderman 1;/summon spider 1;/summon crystal 1;/summon dragon 1";
+
+    public Vector chatLog = new Vector();
+    public String chatDraft = "";
+    public int chatSugIdx = 0;
+
     public static boolean isEn() {
         return SINGLE_LANG ? DEFAULT_EN : dynLangEn;
     }
@@ -83,7 +139,7 @@ public class MenuUI {
     public static void setLanguage(boolean en) {
         if (SINGLE_LANG) return;
         dynLangEn = en;
-        ScreenMessage.applyLanguage(en);
+        applyMsgLanguage(en);
         try {
             WorldGen.saveSingleRecord("cfg_lang", new byte[]{ (byte) (en ? 1 : 0) });
         } catch (Throwable t) {}
@@ -91,7 +147,7 @@ public class MenuUI {
 
     public static void loadLanguage() {
         if (SINGLE_LANG) {
-            ScreenMessage.applyLanguage(DEFAULT_EN);
+            applyMsgLanguage(DEFAULT_EN);
             return;
         }
         boolean en = DEFAULT_EN;
@@ -100,7 +156,7 @@ public class MenuUI {
             if (rec != null && rec.length >= 1) en = (rec[0] != 0);
         } catch (Throwable t) {}
         dynLangEn = en;
-        ScreenMessage.applyLanguage(en);
+        applyMsgLanguage(en);
     }
 
     public static String getItemName(int id) {
@@ -198,7 +254,7 @@ public class MenuUI {
             g.drawString(fStr, mX + 3, topY + (fpsH - fH) / 2, Graphics.TOP | Graphics.LEFT);
             topY += fpsH + 2;
         }
-        ScreenMessage.draw(g, sw, sh, topY, hs);
+        drawScreenMsg(g, sw, sh, topY, hs);
 
         int gap = Math.max(1, (2 * hs + 50) / 100), sSz = Math.max(10, (22 * hs + 50) / 100);
         if (5 * sSz + 4 * gap > sw - 4) { gap = 1; sSz = Math.max(10, (sw - 6) / 5); }
@@ -619,21 +675,21 @@ public class MenuUI {
         drawDualBar(g, sw, sh, invItem, invCount, activeMenuSlot, renderer);
     }
 
-    public static void drawChat(Graphics g, int sw, int sh, ChatSystem chat) {
+    public static void drawChat(Graphics g, int sw, int sh, MenuUI chat) {
         clearBg(g, sw, sh, isEn() ? "CHAT & COMMANDS" : "ЧАТ И КОМАНДЫ");
         int y = 34;
-        for (int i = 0; i < chat.log.size(); i++) {
+        for (int i = 0; i < chat.chatLog.size(); i++) {
             g.setColor(0xFFCCCCCC);
-            g.drawString((String) chat.log.elementAt(i), 8, y, Graphics.TOP | Graphics.LEFT);
+            g.drawString((String) chat.chatLog.elementAt(i), 8, y, Graphics.TOP | Graphics.LEFT);
             y += 14;
         }
 
-        Vector sugs = chat.getFilteredSuggestions();
+        Vector sugs = chat.getChatSuggestions();
         if (sugs.size() > 0) {
             int sy = sh - 68;
             int show = Math.min(3, sugs.size());
             for (int i = 0; i < show; i++) {
-                int idx = (chat.sugIdx + i) % sugs.size();
+                int idx = (chat.chatSugIdx + i) % sugs.size();
                 g.setColor(i == 0 ? 0xFF388E3C : 0xFF2A2A2A);
                 g.fillRect(8, sy - (show - 1 - i) * 15, sw - 16, 14);
                 g.setColor(0xFFFFFFFF);
@@ -645,7 +701,7 @@ public class MenuUI {
         g.fillRect(8, sh - 44, sw - 16, 20);
         g.setColor(0xFFFFFFFF);
         g.drawRect(8, sh - 44, sw - 16, 20);
-        String disp = chat.draft.length() > 0 ? chat.draft : (isEn() ? "[OK — open keyboard]" : "[OK — открыть клавиатуру]");
+        String disp = chat.chatDraft.length() > 0 ? chat.chatDraft : (isEn() ? "[OK — open keyboard]" : "[OK — открыть клавиатуру]");
         g.drawString(disp, 12, sh - 40, Graphics.TOP | Graphics.LEFT);
 
         g.drawString(isEn() ? "R - paste | 5 - send | # - close" : "R - вставка | 5 - отправка | # - выход", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
@@ -678,5 +734,409 @@ public class MenuUI {
         g.setColor(0xFFFFFFFF);
         g.drawRect(12, y, sw - 24, 21);
         g.drawString(text, 18, y + 3, Graphics.TOP | Graphics.LEFT);
+    }
+
+    public static void applyMsgLanguage(boolean en) {
+        if (SINGLE_LANG ? DEFAULT_EN : en) {
+            MSG_CHEATS_DISABLED = "Cheats are disabled in settings!";
+            MSG_USAGE_GM = "Use: /gm <0|1|s|c>";
+            MSG_MODE_SURVIVAL = "Mode: Survival";
+            MSG_MODE_CREATIVE = "Mode: Creative";
+            MSG_UNKNOWN_MODE = "Unknown mode: ";
+            MSG_TIME_SET = "Time set: ";
+            MSG_ERR_TIME = "Invalid time number";
+            MSG_USAGE_TIME = "Use: /time set <0-24000>";
+            MSG_USAGE_GIVE = "Use: /give <item> [count]";
+            MSG_UNKNOWN_BLOCK = "Unknown item: ";
+            MSG_GIVEN = "Given: ";
+            MSG_USAGE_GAMERULE = "Use: /gamerule <entitycount|keepinventory> <val>";
+            MSG_USAGE_ENTITYCOUNT = "Use: /gamerule entitycount <2-256>";
+            MSG_USAGE_KEEPINVENTORY = "Use: /gamerule keepinventory <true|false>";
+            MSG_ERR_RANGE_2_256 = "Value: from 2 to 256!";
+            MSG_ERR_NUM_2_256 = "Invalid number (2-256)";
+            MSG_UNKNOWN_RULE = "Unknown rule: ";
+            MSG_UNKNOWN_CMD = "Unknown command: ";
+            MSG_PLAYER_PREFIX = "<Player> ";
+            MSG_ENTITY_LIMIT = "Entity limit: ";
+            MSG_ARROW_LIMIT = "Arrow limit: ";
+            MSG_NO_ARROWS = "No arrows!";
+            MSG_SPAWNER_SET = "Spawner updated";
+            MSG_PORTAL_LIT = "Nether portal lit!";
+            MSG_ENTER_NETHER = "Entered the Nether!";
+            MSG_ENTER_END = "Entered the End!";
+            MSG_ENTER_OVERWORLD = "Returned to Overworld";
+            MSG_USAGE_SUMMON = "Use: /summon <mob> [count]";
+            MSG_UNKNOWN_MOB = "Unknown mob: ";
+            MSG_SUMMONED = "Summoned: ";
+            MSG_CRYSTAL_NEED_BASE = "Needs obsidian or bedrock!";
+            MSG_DRAGON_DEFEATED = "Ender Dragon defeated!";
+            MSG_END_EYE_INSERTED = "Eye of Ender placed";
+            MSG_END_PORTAL_LIT = "End portal activated!";
+            MSG_END_FRAME_NOT_FOUND = "Portal frame not found!";
+        } else {
+            MSG_CHEATS_DISABLED = "Читы выключены в настройках!";
+            MSG_USAGE_GM = "Исп: /gm <0|1|s|c>";
+            MSG_MODE_SURVIVAL = "Режим: Выживание";
+            MSG_MODE_CREATIVE = "Режим: Творческий";
+            MSG_UNKNOWN_MODE = "Неизвестный режим: ";
+            MSG_TIME_SET = "Время установлено: ";
+            MSG_ERR_TIME = "Ошибка числа времени";
+            MSG_USAGE_TIME = "Исп: /time set <0-24000>";
+            MSG_USAGE_GIVE = "Исп: /give <блок> [кол-во]";
+            MSG_UNKNOWN_BLOCK = "Неизвестный блок: ";
+            MSG_GIVEN = "Выдано: ";
+            MSG_USAGE_GAMERULE = "Исп: /gamerule <entitycount|keepinventory> <знач>";
+            MSG_USAGE_ENTITYCOUNT = "Исп: /gamerule entitycount <2-256>";
+            MSG_USAGE_KEEPINVENTORY = "Исп: /gamerule keepinventory <true|false>";
+            MSG_ERR_RANGE_2_256 = "Значение: от 2 до 256!";
+            MSG_ERR_NUM_2_256 = "Ошибка числа (2-256)";
+            MSG_UNKNOWN_RULE = "Неизвестное правило: ";
+            MSG_UNKNOWN_CMD = "Неизвестная команда: ";
+            MSG_PLAYER_PREFIX = "<Игрок> ";
+            MSG_ENTITY_LIMIT = "Лимит сущностей: ";
+            MSG_ARROW_LIMIT = "Лимит стрел: ";
+            MSG_NO_ARROWS = "Нет стрел!";
+            MSG_SPAWNER_SET = "Спавнер обновлён";
+            MSG_PORTAL_LIT = "Портал в Ад зажжён!";
+            MSG_ENTER_NETHER = "Вы попали в Ад!";
+            MSG_ENTER_END = "Вы попали в Энд!";
+            MSG_ENTER_OVERWORLD = "Вы вернулись в обычный мир";
+            MSG_USAGE_SUMMON = "Исп: /summon <моб> [кол-во]";
+            MSG_UNKNOWN_MOB = "Неизвестный моб: ";
+            MSG_SUMMONED = "Заспавнено: ";
+            MSG_CRYSTAL_NEED_BASE = "Нужен обсидиан или бедрок!";
+            MSG_DRAGON_DEFEATED = "Дракон Края повержен!";
+            MSG_END_EYE_INSERTED = "Око Края вставлено";
+            MSG_END_PORTAL_LIT = "Портал в Энд активирован!";
+            MSG_END_FRAME_NOT_FOUND = "Рамка портала не найдена!";
+        }
+    }
+
+    public static String entityLimit(int max) {
+        return MSG_ENTITY_LIMIT + max;
+    }
+
+    public static String arrowLimit(int max) {
+        return MSG_ARROW_LIMIT + max;
+    }
+
+    public static String playerChat(String text) {
+        return MSG_PLAYER_PREFIX + text;
+    }
+
+    public static String unknownMode(String mode) {
+        return MSG_UNKNOWN_MODE + mode;
+    }
+
+    public static String timeSet(int time) {
+        return MSG_TIME_SET + time;
+    }
+
+    public static String unknownBlock(String name) {
+        return MSG_UNKNOWN_BLOCK + name;
+    }
+
+    public static String given(String name, int amount) {
+        return MSG_GIVEN + name + " x" + amount;
+    }
+
+    public static String entityCountSet(int value) {
+        return MSG_ENTITYCOUNT_SET + value;
+    }
+
+    public static String keepInventorySet(boolean value) {
+        return MSG_KEEPINVENTORY_SET + value;
+    }
+
+    public static String unknownRule(String rule) {
+        return MSG_UNKNOWN_RULE + rule;
+    }
+
+    public static String unknownCommand(String cmd) {
+        return MSG_UNKNOWN_CMD + cmd;
+    }
+
+    public static String unknownMob(String mob) {
+        return MSG_UNKNOWN_MOB + mob;
+    }
+
+    public static String summoned(String mob, int amount) {
+        return MSG_SUMMONED + mob + " x" + amount;
+    }
+
+    public static String summonedLimited(String mob, int amount, int limit) {
+        return mob + " x" + amount + (isEn() ? " (limit " : " (лимит ") + limit + ")";
+    }
+
+    public static void showMsg(String text) {
+        if (text == null || text.length() == 0) return;
+        long now = System.currentTimeMillis();
+        pruneExpiredMsg(now);
+
+        for (int i = 0; i < msgCount; i++) {
+            if (msgTexts[i].equals(text)) {
+                msgExpireTimes[i] = now + MSG_DURATION_MS;
+                return;
+            }
+        }
+
+        if (msgCount >= MSG_MAX_MESSAGES) {
+            for (int i = 1; i < MSG_MAX_MESSAGES; i++) {
+                msgTexts[i - 1] = msgTexts[i];
+                msgExpireTimes[i - 1] = msgExpireTimes[i];
+            }
+            msgCount = MSG_MAX_MESSAGES - 1;
+        }
+        msgTexts[msgCount] = text;
+        msgExpireTimes[msgCount] = now + MSG_DURATION_MS;
+        msgCount++;
+    }
+
+    public static void clearMsg() {
+        for (int i = 0; i < MSG_MAX_MESSAGES; i++) {
+            msgTexts[i] = null;
+            msgExpireTimes[i] = 0L;
+        }
+        msgCount = 0;
+    }
+
+    public static boolean hasActiveMsg() {
+        pruneExpiredMsg(System.currentTimeMillis());
+        return msgCount > 0;
+    }
+
+    private static void pruneExpiredMsg(long now) {
+        int write = 0;
+        for (int read = 0; read < msgCount; read++) {
+            if (msgTexts[read] != null && now < msgExpireTimes[read]) {
+                msgTexts[write] = msgTexts[read];
+                msgExpireTimes[write] = msgExpireTimes[read];
+                write++;
+            }
+        }
+        for (int i = write; i < msgCount; i++) {
+            msgTexts[i] = null;
+            msgExpireTimes[i] = 0L;
+        }
+        msgCount = write;
+    }
+
+    public static void drawScreenMsg(Graphics g, int sw, int sh, int startY, int hs) {
+        long now = System.currentTimeMillis();
+        pruneExpiredMsg(now);
+        if (msgCount == 0) return;
+
+        int fSz = (sw <= 176 || hs < 85) ? Font.SIZE_SMALL : (hs >= 145 ? Font.SIZE_LARGE : Font.SIZE_MEDIUM);
+        int lineH = Math.max(10, ((fSz == Font.SIZE_SMALL ? 12 : (fSz == Font.SIZE_LARGE ? 16 : 14)) * hs + 50) / 100);
+        int charW = fSz == Font.SIZE_SMALL ? 5 : (fSz == Font.SIZE_LARGE ? 7 : 6);
+        int padX = Math.max(2, (3 * hs + 50) / 100);
+        g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, fSz));
+
+        int y = startY, maxW = sw - padX * 2;
+        for (int i = 0; i < msgCount; i++) {
+            String msg = msgTexts[i];
+            int boxW = Math.min(maxW, Math.max(24, msg.length() * charW + padX * 2 + 2));
+            g.setColor(0xFF000000);
+            g.fillRect(padX, y, boxW, lineH);
+            g.setColor(0xFF333333);
+            g.drawRect(padX, y, boxW - 1, lineH - 1);
+            g.setColor(0xFFFFFFFF);
+            g.drawString(msg, padX * 2, y + 1, Graphics.TOP | Graphics.LEFT);
+            y += lineH + Math.max(1, (2 * hs + 50) / 100);
+        }
+        g.setFont(Font.getDefaultFont());
+    }
+
+    public void addChatMsg(String msg) {
+        chatLog.addElement(msg);
+        if (chatLog.size() > 6) chatLog.removeElementAt(0);
+        showMsg(msg);
+    }
+
+    public Vector getChatSuggestions() {
+        Vector res = new Vector();
+        if (!chatDraft.startsWith("/")) return res;
+        String low = chatDraft.toLowerCase();
+        String[] cmds = WorldGen.splitChar(CHAT_NON_GIVE, ';');
+        for (int i = 0; i < cmds.length; i++) {
+            if (cmds[i].startsWith(low)) res.addElement(cmds[i]);
+        }
+        String tbl = WorldGen.ITEM_TABLE;
+        int len = tbl.length(), start = 0;
+        while (start < len) {
+            int eq = tbl.indexOf('=', start);
+            int end = tbl.indexOf(';', eq + 1);
+            if (end == -1) end = len;
+            char first = tbl.charAt(start);
+            if (first != '*') {
+                boolean single = (first == '!');
+                String nm = tbl.substring(single ? start + 1 : start, eq);
+                String cand = "/give " + nm + (single ? " 1" : " 64");
+                if (cand.startsWith(low)) res.addElement(cand);
+            }
+            start = end + 1;
+        }
+        return res;
+    }
+
+    public void insertChatSuggestion() {
+        Vector list = getChatSuggestions();
+        if (list.size() == 0) return;
+        if (chatSugIdx >= list.size()) chatSugIdx = 0;
+        String chosen = (String) list.elementAt(chatSugIdx);
+        int nextSpace = chosen.indexOf(' ', chatDraft.length());
+        if (nextSpace != -1) chatDraft = chosen.substring(0, nextSpace + 1);
+        else chatDraft = chosen;
+        chatSugIdx = 0;
+    }
+
+    public void submitChat(GameCanvas game) {
+        String text = chatDraft.trim();
+        chatDraft = "";
+        chatSugIdx = 0;
+        if (text.length() == 0) return;
+
+        if (!text.startsWith("/")) {
+            addChatMsg(playerChat(text));
+            return;
+        }
+        if (!game.cheatsEnabled) {
+            addChatMsg(MSG_CHEATS_DISABLED);
+            return;
+        }
+
+        Vector args = splitChatSpaces(text);
+        String cmd = ((String) args.elementAt(0)).toLowerCase();
+
+        if (cmd.equals("/gm")) {
+            if (args.size() < 2) { addChatMsg(MSG_USAGE_GM); return; }
+            String m = ((String) args.elementAt(1)).toLowerCase();
+            if (m.equals("0") || m.equals("s") || m.equals("survival")) {
+                game.setGameMode(false);
+                addChatMsg(MSG_MODE_SURVIVAL);
+            } else if (m.equals("1") || m.equals("c") || m.equals("creative")) {
+                game.setGameMode(true);
+                addChatMsg(MSG_MODE_CREATIVE);
+            } else {
+                addChatMsg(unknownMode(m));
+            }
+        } else if (cmd.equals("/time")) {
+            if (args.size() >= 3 && ((String) args.elementAt(1)).equalsIgnoreCase("set")) {
+                try {
+                    int t = Integer.parseInt((String) args.elementAt(2));
+                    if (t < 0) t = 0;
+                    if (t > 24000) t = t % 24000;
+                    game.worldTime = t;
+                    addChatMsg(timeSet(t));
+                } catch (Exception e) {
+                    addChatMsg(MSG_ERR_TIME);
+                }
+            } else {
+                addChatMsg(MSG_USAGE_TIME);
+            }
+        } else if (cmd.equals("/give")) {
+            if (args.size() < 2) { addChatMsg(MSG_USAGE_GIVE); return; }
+            String bName = ((String) args.elementAt(1)).toLowerCase();
+            int id = WorldGen.getItemIdByName(bName);
+            if (id == 0) {
+                try {
+                    int numId = Integer.parseInt(bName);
+                    if ((numId >= 1 && numId < BLOCK_COUNT) ||
+                        (numId >= 101 && (numId - 101) < ITEM_COUNT)) {
+                        id = numId;
+                    }
+                } catch (Exception e) {}
+            }
+            if (id == 0) { addChatMsg(unknownBlock(bName)); return; }
+            int count = 1;
+            if (args.size() >= 3) {
+                try {
+                    count = Integer.parseInt((String) args.elementAt(2));
+                    if (count < 1) count = 1;
+                    if (count > 64) count = 64;
+                } catch (Exception e) { count = 1; }
+            }
+            for (int i = 0; i < count; i++) game.addItemToInventory(id);
+            addChatMsg(given(bName, count));
+        } else if (cmd.equals("/summon")) {
+            if (args.size() < 2) { addChatMsg(MSG_USAGE_SUMMON); return; }
+            String mobName = ((String) args.elementAt(1)).toLowerCase();
+            int mobType = Mob.getMobTypeByName(mobName);
+            if (mobType == -1) { addChatMsg(unknownMob(mobName)); return; }
+            int count = 1;
+            if (args.size() >= 3) {
+                try {
+                    count = Integer.parseInt((String) args.elementAt(2));
+                    if (count < 1) count = 1;
+                    if (count > 64) count = 64;
+                } catch (Exception e) { count = 1; }
+            }
+            int spawned = game.summonMobs(mobType, count);
+            if (spawned == 0) {
+                addChatMsg(entityLimit(game.maxEntities));
+            } else if (spawned < count) {
+                addChatMsg(summonedLimited(mobName, spawned, game.maxEntities));
+            } else {
+                addChatMsg(summoned(mobName, spawned));
+            }
+        } else if (cmd.equals("/gamerule")) {
+            if (args.size() < 2) {
+                addChatMsg(MSG_USAGE_GAMERULE);
+                return;
+            }
+            String rule = ((String) args.elementAt(1)).toLowerCase();
+            if (rule.equals("entitycount")) {
+                if (args.size() < 3) {
+                    addChatMsg(MSG_USAGE_ENTITYCOUNT);
+                    return;
+                }
+                try {
+                    int val = Integer.parseInt((String) args.elementAt(2));
+                    if (val < 2 || val > 256) {
+                        addChatMsg(MSG_ERR_RANGE_2_256);
+                        return;
+                    }
+                    game.maxEntities = val;
+                    game.savePlayerState();
+                    addChatMsg(entityCountSet(val));
+                } catch (Exception e) {
+                    addChatMsg(MSG_ERR_NUM_2_256);
+                }
+            } else if (rule.equals("keepinventory")) {
+                if (args.size() < 3) {
+                    addChatMsg(keepInventorySet(game.keepInventory));
+                    return;
+                }
+                String v = ((String) args.elementAt(2)).toLowerCase();
+                if (v.equals("true") || v.equals("1") || v.equals("on")) {
+                    game.keepInventory = true;
+                    game.savePlayerState();
+                    addChatMsg(keepInventorySet(true));
+                } else if (v.equals("false") || v.equals("0") || v.equals("off")) {
+                    game.keepInventory = false;
+                    game.savePlayerState();
+                    addChatMsg(keepInventorySet(false));
+                } else {
+                    addChatMsg(MSG_USAGE_KEEPINVENTORY);
+                }
+            } else {
+                addChatMsg(unknownRule(rule));
+            }
+        } else {
+            addChatMsg(unknownCommand(cmd));
+        }
+    }
+
+    private Vector splitChatSpaces(String s) {
+        Vector v = new Vector();
+        int i = 0;
+        while (i < s.length()) {
+            while (i < s.length() && s.charAt(i) == ' ') i++;
+            int j = i;
+            while (j < s.length() && s.charAt(j) != ' ') j++;
+            if (j > i) v.addElement(s.substring(i, j));
+            i = j;
+        }
+        return v;
     }
 }
