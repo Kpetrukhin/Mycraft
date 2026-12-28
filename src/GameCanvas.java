@@ -3308,7 +3308,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
                     ScreenMessage.clear();
-                    if (!savedOk) ScreenMessage.show(MenuUI.isEn() ? "Failed to save world!" : "Ошибка сохранения мира!");
+                    if (!savedOk) ScreenMessage.show(lastSaveError);
                     state = ST_GAME;
                 }
             }

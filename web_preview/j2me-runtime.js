@@ -388,6 +388,9 @@
       destroy: function () { idx = ids.length; }
     };
   };
+  JRecordStore.prototype.getSizeAvailable = function () {
+    return 1048576;
+  };
   JRecordStore.prototype.closeRecordStore = function () {
     this._closed = true;
   };
