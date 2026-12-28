@@ -310,10 +310,40 @@
     return slice;
   }
 
+  function JRecordStoreFullException(msg) {
+    this.name = 'RecordStoreFullException';
+    this.message = msg || 'RecordStore full';
+    this.stack = (new Error(this.message)).stack;
+  }
+  JRecordStoreFullException.prototype = Object.create(Error.prototype);
+  JRecordStoreFullException.prototype.constructor = JRecordStoreFullException;
+  JRecordStoreFullException.prototype.toString = function () {
+    return 'javax.microedition.rms.RecordStoreFullException' + (this.message ? ': ' + this.message : '');
+  };
+
+  function rmsTotalUsedBytes(excludeName) {
+    var total = 0;
+    var keys = rmsListKeys();
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (excludeName && k === excludeName) continue;
+      var st = rmsLoadStore(k);
+      if (!st) continue;
+      var ids = rmsSortedIds(st);
+      for (var j = 0; j < ids.length; j++) {
+        var b = b64ToBytes(st.records[String(ids[j])]);
+        if (b) total += b.length;
+      }
+    }
+    return total;
+  }
+
   function JRecordStore(name) {
     this._name = name;
     this._closed = false;
   }
+  JRecordStore._quotaBytes = 0;     // 0 = unlimited in browser; set to e.g. 32768 to test Nokia S40 limits
+  JRecordStore._maxRecordBytes = 0; // 0 = unlimited in browser; set to e.g. 2048 to test record size limits
   JRecordStore.listRecordStores = function () {
     var list = rmsListKeys();
     return list.length > 0 ? list : null;
@@ -341,6 +371,13 @@
     return store ? store.nextId : 1;
   };
   JRecordStore.prototype.addRecord = function (data, offset, numBytes) {
+    var len = Math.max(0, numBytes | 0);
+    if (JRecordStore._maxRecordBytes > 0 && len > JRecordStore._maxRecordBytes) {
+      throw new JRecordStoreFullException('Record exceeds ' + JRecordStore._maxRecordBytes + 'B');
+    }
+    if (JRecordStore._quotaBytes > 0 && rmsTotalUsedBytes() + len > JRecordStore._quotaBytes) {
+      throw new JRecordStoreFullException('RMS quota exceeded');
+    }
     var store = rmsLoadStore(this._name) || { nextId: 1, records: {} };
     var id = store.nextId++;
     store.records[String(id)] = bytesToB64(sliceBytes(data, offset, numBytes));
@@ -353,8 +390,21 @@
     if (!store || !Object.prototype.hasOwnProperty.call(store.records, key)) {
       throw new Error('InvalidRecordIDException: ' + recordId);
     }
+    var len = Math.max(0, numBytes | 0);
+    if (JRecordStore._maxRecordBytes > 0 && len > JRecordStore._maxRecordBytes) {
+      throw new JRecordStoreFullException('Record exceeds ' + JRecordStore._maxRecordBytes + 'B');
+    }
+    var oldBytes = b64ToBytes(store.records[key]);
+    var oldLen = oldBytes ? oldBytes.length : 0;
+    if (JRecordStore._quotaBytes > 0 && rmsTotalUsedBytes() - oldLen + len > JRecordStore._quotaBytes) {
+      throw new JRecordStoreFullException('RMS quota exceeded');
+    }
     store.records[key] = bytesToB64(sliceBytes(newData, offset, numBytes));
     rmsSaveStore(this._name, store);
+  };
+  JRecordStore.prototype.getRecordSize = function (recordId) {
+    var rec = this.getRecord(recordId);
+    return rec ? rec.length : 0;
   };
   JRecordStore.prototype.getRecord = function (recordId) {
     var store = rmsLoadStore(this._name);
@@ -389,6 +439,9 @@
     };
   };
   JRecordStore.prototype.getSizeAvailable = function () {
+    if (JRecordStore._quotaBytes > 0) {
+      return Math.max(0, JRecordStore._quotaBytes - rmsTotalUsedBytes());
+    }
     return 1048576;
   };
   JRecordStore.prototype.closeRecordStore = function () {
@@ -515,7 +568,36 @@
     this._imgData = null;
     this._imgW = 0;
     this._imgH = 0;
+    this._clipX = 0;
+    this._clipY = 0;
+    this._clipW = canvasEl ? canvasEl.width : 240;
+    this._clipH = canvasEl ? canvasEl.height : 320;
+    this._clipped = false;
   }
+  JGraphics.prototype.getClipX = function () { return this._clipX; };
+  JGraphics.prototype.getClipY = function () { return this._clipY; };
+  JGraphics.prototype.getClipWidth = function () { return this._clipW; };
+  JGraphics.prototype.getClipHeight = function () { return this._clipH; };
+  JGraphics.prototype.setClip = function (x, y, w, h) {
+    this._clipX = x | 0;
+    this._clipY = y | 0;
+    this._clipW = Math.max(0, w | 0);
+    this._clipH = Math.max(0, h | 0);
+    if (!this._ctx) return;
+    if (this._clipped) {
+      this._ctx.restore();
+      this._clipped = false;
+    }
+    var fullW = this._canvas ? this._canvas.width : this._clipW;
+    var fullH = this._canvas ? this._canvas.height : this._clipH;
+    if (this._clipX !== 0 || this._clipY !== 0 || this._clipW !== fullW || this._clipH !== fullH) {
+      this._ctx.save();
+      this._ctx.beginPath();
+      this._ctx.rect(this._clipX, this._clipY, this._clipW, this._clipH);
+      this._ctx.clip();
+      this._clipped = true;
+    }
+  };
   JGraphics.HCENTER = 1;
   JGraphics.VCENTER = 2;
   JGraphics.LEFT = 4;
@@ -739,6 +821,7 @@
     ByteArrayOutputStream: JByteArrayOutputStream,
     Thread: JThread,
     RecordStore: JRecordStore,
+    RecordStoreFullException: JRecordStoreFullException,
     Font: JFont,
     Image: JImage,
     Graphics: JGraphics,

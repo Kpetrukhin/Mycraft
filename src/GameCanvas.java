@@ -303,7 +303,8 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } catch (Throwable t) {
             ok = false;
-            err = (MenuUI.isEn() ? "Save: " : "Сохранение: ") + t.toString();
+            int est = overworldBlocks != null ? overworldBlocks.length : 0;
+            err = WorldGen.formatRmsError(t, est, null);
         } finally {
             WorldGen.setSize(savedActiveSize);
         }
@@ -2727,7 +2728,10 @@ public class GameCanvas extends Canvas implements Runnable {
                 g.fillRect(4, sh - 20, sw - 8, 16);
                 g.setColor(0xFFFFFFFF);
                 g.drawRect(4, sh - 20, sw - 8, 16);
+                int cx = g.getClipX(), cy = g.getClipY(), cw = g.getClipWidth(), ch = g.getClipHeight();
+                g.setClip(6, sh - 19, sw - 12, 14);
                 g.drawString(lastSaveError, 8, sh - 18, Graphics.TOP | Graphics.LEFT);
+                g.setClip(cx, cy, cw, ch);
                 g.setFont(Font.getDefaultFont());
             }
         } else if (state == ST_SETTINGS) {

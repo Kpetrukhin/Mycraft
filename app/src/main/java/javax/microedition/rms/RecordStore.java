@@ -98,6 +98,78 @@ public class RecordStore {
         return copy;
     }
 
+    public int getNumRecords() throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        return records.size();
+    }
+
+    public int getNextRecordID() throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        return records.size() + 1;
+    }
+
+    public void setRecord(int recordId, byte[] newData, int offset, int numBytes) throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        int idx = recordId - 1;
+        if (idx < 0 || idx >= records.size()) {
+            throw new Exception("Invalid recordId: " + recordId);
+        }
+        byte[] copy = new byte[numBytes];
+        System.arraycopy(newData, offset, copy, 0, numBytes);
+        records.set(idx, copy);
+        persist();
+    }
+
+    public void deleteRecord(int recordId) throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        int idx = recordId - 1;
+        if (idx < 0 || idx >= records.size()) {
+            throw new Exception("Invalid recordId: " + recordId);
+        }
+        records.remove(idx);
+        persist();
+    }
+
+    public int getRecordSize(int recordId) throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        int idx = recordId - 1;
+        if (idx < 0 || idx >= records.size()) {
+            throw new Exception("Invalid recordId: " + recordId);
+        }
+        return records.get(idx).length;
+    }
+
+    public RecordEnumeration enumerateRecords(Object filter, Object comparator, boolean keepUpdated) throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        final int total = records.size();
+        return new RecordEnumeration() {
+            private int nextId = 1;
+
+            @Override
+            public boolean hasNextElement() {
+                return nextId <= total;
+            }
+
+            @Override
+            public int nextRecordId() throws Exception {
+                if (nextId > total) throw new Exception("Invalid recordId: " + nextId);
+                return nextId++;
+            }
+
+            @Override
+            public void destroy() {
+                nextId = total + 1;
+            }
+        };
+    }
+
+    public int getSizeAvailable() throws Exception {
+        if (closed) throw new Exception("RecordStore closed");
+        File dir = rmsDir;
+        long free = (dir != null) ? dir.getUsableSpace() : 1048576L;
+        return free > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(0L, free);
+    }
+
     public void closeRecordStore() throws Exception {
         closed = true;
     }

@@ -1,5 +1,6 @@
 import javax.microedition.rms.RecordEnumeration;
 import javax.microedition.rms.RecordStore;
+import javax.microedition.rms.RecordStoreFullException;
 import java.util.Vector;
 import java.util.Random;
 
@@ -638,18 +639,19 @@ public class WorldGen {
         buf[6] = (byte) (size & 0xFF);
     }
 
-    private static String formatRmsError(Throwable t, int neededBytes, RecordStore rs) {
+    public static String formatRmsError(Throwable t, int neededBytes, RecordStore rs) {
         boolean en = MenuUI.isEn();
         int avail = -1;
         if (rs != null) {
             try { avail = rs.getSizeAvailable(); } catch (Throwable ig) {}
         }
         String raw = (t != null) ? t.toString() : null;
-        boolean isFull = (raw != null && (raw.indexOf("RecordStoreFullException") >= 0 || raw.indexOf("Full") >= 0));
+        boolean isFull = (t instanceof RecordStoreFullException)
+            || (raw != null && (raw.indexOf("RecordStoreFullException") >= 0 || raw.indexOf("Full") >= 0));
         if (isFull) {
-            String msg = (en ? "RMS Full: " : "RMS полон: ") + neededBytes + "B";
+            String msg = "RMS Full: " + neededBytes + "B";
             if (avail >= 0) {
-                msg = msg + (en ? " (free " : " (своб. ") + avail + "B)";
+                msg = msg + (en ? " (free " : " (св.") + avail + "B)";
             }
             return msg;
         }
@@ -765,20 +767,24 @@ public class WorldGen {
         if (size < 8 || size > 256 || size * H * size != blocks.length) {
             size = inferBlockSize(blocks);
         }
-        String rsName = resolveStoreName(prefix, worldName);
         String key = getStoreKey(worldName);
+        String rsName = prefix + key;
         RecordStore rs = null;
         int totalBytes = 0;
+        int totalChunks = 0;
         try {
             // 1. Точный подсчёт размера потока RLE + 7-битная упаковка (без лишних аллокаций)
             totalBytes = countPackedBytes(blocks);
-            int totalChunks = (totalBytes + RMS_CHUNK_PAYLOAD - 1) / RMS_CHUNK_PAYLOAD;
+            totalChunks = (totalBytes + RMS_CHUNK_PAYLOAD - 1) / RMS_CHUNK_PAYLOAD;
             if (totalChunks < 1) totalChunks = 1;
             lastSavedCompressedBytes = totalBytes;
             lastSavedChunkCount = totalChunks;
 
-            // 2. Сначала удаляем старый RecordStore (освобождает квоту на Nokia Series 40)
+            // 2. Сначала удаляем старый RecordStore и возможный legacy-дубликат (освобождает квоту на Nokia Series 40)
             deleteStoreQuietly(rsName);
+            if (!key.equals(worldName)) {
+                deleteStoreQuietly(prefix + worldName);
+            }
             rs = RecordStore.openRecordStore(rsName, true);
 
             // 3. Пишем непрерывный RLE-поток кусками строго <= 2048 байт (включая заголовок)
@@ -827,17 +833,19 @@ public class WorldGen {
             }
             safeClose(rs);
             rs = null;
-            if ("w_".equals(prefix) && !key.equals(worldName) && rsName.equals("w_" + key)) {
+            if ("w_".equals(prefix) && !key.equals(worldName)) {
                 String existingMeta = decodeDisplayName(loadLatestRecord("m_" + key));
                 if (!worldName.equals(existingMeta)) {
+                    String prevErr = lastError;
                     saveSingleRecord("m_" + key, encodeDisplayName(worldName));
+                    lastError = prevErr;
                 }
             }
             return true;
         } catch (Throwable t) {
             int reportedBytes = totalBytes > 0 ? totalBytes : blocks.length;
             if (totalBytes > 0) {
-                int chunks = (totalBytes + RMS_CHUNK_PAYLOAD - 1) / RMS_CHUNK_PAYLOAD;
+                int chunks = totalChunks > 0 ? totalChunks : ((totalBytes + RMS_CHUNK_PAYLOAD - 1) / RMS_CHUNK_PAYLOAD);
                 if (chunks < 1) chunks = 1;
                 reportedBytes = totalBytes + chunks * RMS_CHUNK_HEADER;
             }
@@ -904,14 +912,15 @@ public class WorldGen {
                     // Склеиваем все 2 КБ чанки в один сжатый массив перед распаковкой RLE
                     int packedLen = 0;
                     for (int c = 0; c < totalChunks; c++) {
-                        byte[] rec = rs.getRecord(chunkIds[c]);
-                        if (rec == null || rec.length < RMS_CHUNK_HEADER) return null;
-                        packedLen += (rec.length - RMS_CHUNK_HEADER);
+                        int recSize = rs.getRecordSize(chunkIds[c]);
+                        if (recSize < RMS_CHUNK_HEADER) return null;
+                        packedLen += (recSize - RMS_CHUNK_HEADER);
                     }
                     byte[] packed = new byte[packedLen];
                     int off = 0;
                     for (int c = 0; c < totalChunks; c++) {
                         byte[] rec = rs.getRecord(chunkIds[c]);
+                        if (rec == null || rec.length < RMS_CHUNK_HEADER) return null;
                         int partLen = rec.length - RMS_CHUNK_HEADER;
                         if (partLen > 0) {
                             System.arraycopy(rec, RMS_CHUNK_HEADER, packed, off, partLen);

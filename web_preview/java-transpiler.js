@@ -491,7 +491,7 @@
     ['^'],
     ['&'],
     ['==', '!='],
-    ['<', '>', '<=', '>='],
+    ['<', '>', '<=', '>=', 'instanceof'],
     ['<<', '>>', '>>>'],
     ['+', '-'],
     ['*', '/', '%']
@@ -785,7 +785,7 @@
           }
           case 'bin': {
             var op = node.op;
-            if (op === '==' || op === '!=' || op === '<' || op === '>' || op === '<=' || op === '>=' || op === '&&' || op === '||') return 'boolean';
+            if (op === '==' || op === '!=' || op === '<' || op === '>' || op === '<=' || op === '>=' || op === 'instanceof' || op === '&&' || op === '||') return 'boolean';
             if (op === '&' || op === '|' || op === '^' || op === '<<' || op === '>>' || op === '>>>') return 'int';
             var lT = inferType(node.left);
             var rT = inferType(node.right);

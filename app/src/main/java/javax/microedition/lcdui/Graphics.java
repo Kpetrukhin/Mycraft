@@ -67,6 +67,57 @@ public class Graphics {
         return currentFont;
     }
 
+    private int clipX = 0;
+    private int clipY = 0;
+    private int clipW = -1;
+    private int clipH = -1;
+    private int clipSaveCount = -1;
+
+    private void ensureClipInit() {
+        if (clipW < 0) {
+            clipW = targetBitmap.getWidth();
+            clipH = targetBitmap.getHeight();
+        }
+    }
+
+    public int getClipX() {
+        ensureClipInit();
+        return clipX;
+    }
+
+    public int getClipY() {
+        ensureClipInit();
+        return clipY;
+    }
+
+    public int getClipWidth() {
+        ensureClipInit();
+        return clipW;
+    }
+
+    public int getClipHeight() {
+        ensureClipInit();
+        return clipH;
+    }
+
+    public void setClip(int x, int y, int width, int height) {
+        ensureClipInit();
+        if (clipSaveCount >= 0) {
+            canvas.restoreToCount(clipSaveCount);
+            clipSaveCount = -1;
+        }
+        clipX = x;
+        clipY = y;
+        clipW = Math.max(0, width);
+        clipH = Math.max(0, height);
+        int fullW = targetBitmap.getWidth();
+        int fullH = targetBitmap.getHeight();
+        if (clipX != 0 || clipY != 0 || clipW != fullW || clipH != fullH) {
+            clipSaveCount = canvas.save();
+            canvas.clipRect(clipX, clipY, clipX + clipW, clipY + clipH);
+        }
+    }
+
     public void fillRect(int x, int y, int width, int height) {
         if (width <= 0 || height <= 0) return;
         paint.setStyle(Paint.Style.FILL);
