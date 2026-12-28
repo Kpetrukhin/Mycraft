@@ -1677,4 +1677,240 @@ public class WorldGen {
         if (blocks != null) endLastLoadedSize = lastLoadedChunkSize;
         return blocks;
     }
+
+    // ==================== СИСТЕМА ВОДЫ И ЛАВЫ ====================
+
+    public static byte[] liqLvl;
+    private static int[] waterQueue = new int[512];
+    private static boolean[] waterInQueue;
+    private static int waterHead = 0, waterTail = 0;
+    private static final int[] WATER_DXS = {1, -1, 0, 0};
+    private static final int[] WATER_DZS = {0, 0, 1, -1};
+    private static int[] waterSlopeBuf = new int[4];
+    public static boolean waterSolidChanged = false;
+
+    public static void initWater(int totalBlocks) {
+        liqLvl = new byte[totalBlocks];
+        waterInQueue = new boolean[totalBlocks];
+        waterHead = 0;
+        waterTail = 0;
+    }
+
+    public static int getWaterLevel(int x, int y, int z) {
+        if (liqLvl == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return 0;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= liqLvl.length) return 0;
+        return liqLvl[idx] & 0xFF;
+    }
+
+    public static void setWaterLevel(int x, int y, int z, int lvl) {
+        if (liqLvl == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= liqLvl.length) return;
+        liqLvl[idx] = (byte) lvl;
+    }
+
+    // Вызывается при любом изменении блока — ставит в очередь саму клетку и её соседей
+    public static void notifyWaterAround(byte[] blocks, int x, int y, int z) {
+        if (liqLvl == null || blocks == null) return;
+        waterEnqueue(x, y, z);
+        waterEnqueue(x + 1, y, z);
+        waterEnqueue(x - 1, y, z);
+        waterEnqueue(x, y + 1, z);
+        waterEnqueue(x, y - 1, z);
+        waterEnqueue(x, y, z + 1);
+        waterEnqueue(x, y, z - 1);
+    }
+
+    private static void waterEnqueue(int x, int y, int z) {
+        if (waterInQueue == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= waterInQueue.length) return;
+        if (waterInQueue[idx]) return;
+        int nextTail = waterTail + 1;
+        if (nextTail >= waterQueue.length) nextTail = 0;
+        if (nextTail == waterHead) return; // Очередь заполнена
+        waterInQueue[idx] = true;
+        waterQueue[waterTail] = idx;
+        waterTail = nextTail;
+    }
+
+    private static boolean waterCanReplace(byte b) {
+        return b == 0 || (b >= 40 && b <= 44) || b == 46 || b == 47;
+    }
+
+    private static byte waterGetBlk(byte[] blocks, int x, int y, int z) {
+        if (blocks == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return 29;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= blocks.length) return 29;
+        return blocks[idx];
+    }
+
+    private static void waterSetBlk(byte[] blocks, int x, int y, int z, byte id) {
+        if (blocks == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= blocks.length) return;
+        blocks[idx] = id;
+    }
+
+    private static boolean isWaterDownwardFlow(byte[] blocks, int x, int y, int z, byte b) {
+        byte below = waterGetBlk(blocks, x, y - 1, z);
+        return waterCanReplace(below) || below == b;
+    }
+
+    // Ищет расстояние (1..4 шага) до ближайшего обрыва вниз (y - 1) в заданном направлении
+    private static int getWaterSlopeDistance(byte[] blocks, int x, int y, int z, byte b, int dir, int dist) {
+        int min = 99;
+        for (int d = 0; d < 4; d++) {
+            // Не разворачиваемся назад в ту сторону, откуда пришли
+            if ((dir == 0 && d == 1) || (dir == 1 && d == 0) || (dir == 2 && d == 3) || (dir == 3 && d == 2)) continue;
+            int nx = x + WATER_DXS[d], nz = z + WATER_DZS[d];
+            byte nb = waterGetBlk(blocks, nx, y, nz);
+            if (!waterCanReplace(nb) && nb != b) continue;
+            if (isWaterDownwardFlow(blocks, nx, y, nz, b)) return dist;
+            if (dist < 4 && min > dist + 1) {
+                int sub = getWaterSlopeDistance(blocks, nx, y, nz, b, d, dist + 1);
+                if (sub < min) min = sub;
+            }
+        }
+        return min;
+    }
+
+    public static void tickWater(byte[] blocks, boolean moveLava) {
+        if (liqLvl == null || blocks == null || waterInQueue == null || waterHead == waterTail) return;
+        int qLen = waterQueue.length;
+        int count = (waterTail - waterHead + qLen) % qLen;
+        int w = W;
+        int dSize = D;
+        int strideY = w * dSize;
+
+        for (int step = 0; step < count; step++) {
+            int idx = waterQueue[waterHead];
+            waterHead++;
+            if (waterHead >= qLen) waterHead = 0;
+            if (idx < 0 || idx >= waterInQueue.length) continue;
+            waterInQueue[idx] = false;
+
+            int y = idx / strideY;
+            int rem = idx - y * strideY;
+            int z = rem / w;
+            int x = rem - z * w;
+
+            byte b = waterGetBlk(blocks, x, y, z);
+            if (b != 18 && b != 32) continue;
+            if (b == 32 && !moveLava) {
+                waterEnqueue(x, y, z); // Ждём следующего такта лавы
+                continue;
+            }
+
+            int lvl = getWaterLevel(x, y, z);
+            int maxSpread = (b == 18) ? 7 : 4;
+
+            // 1. Проверка реакций при касании воды и лавы
+            boolean reacted = false;
+            for (int d = 0; d < 4; d++) {
+                int nx = x + WATER_DXS[d], nz = z + WATER_DZS[d];
+                byte nb = waterGetBlk(blocks, nx, y, nz);
+                int nlvl = getWaterLevel(nx, y, nz);
+                if (b == 18 && nb == 32) {
+                    waterSetBlk(blocks, nx, y, nz, (byte) (nlvl == 0 ? 30 : (lvl == 0 ? 3 : 12)));
+                    setWaterLevel(nx, y, nz, 0);
+                    notifyWaterAround(blocks, nx, y, nz);
+                    waterSolidChanged = true;
+                    reacted = true;
+                } else if (b == 32 && nb == 18) {
+                    waterSetBlk(blocks, x, y, z, (byte) (lvl == 0 ? 30 : (nlvl == 0 ? 3 : 12)));
+                    setWaterLevel(x, y, z, 0);
+                    notifyWaterAround(blocks, x, y, z);
+                    waterSolidChanged = true;
+                    reacted = true;
+                    break;
+                }
+            }
+            if (reacted && waterGetBlk(blocks, x, y, z) != b) continue;
+
+            if (b == 18 && waterGetBlk(blocks, x, y - 1, z) == 32) {
+                int belowLvl = getWaterLevel(x, y - 1, z);
+                waterSetBlk(blocks, x, y - 1, z, (byte) (belowLvl == 0 ? 30 : 12));
+                setWaterLevel(x, y - 1, z, 0);
+                notifyWaterAround(blocks, x, y - 1, z);
+                waterSolidChanged = true;
+            }
+
+            // 2. Бесконечный источник воды (2+ стоячих соседа на одном уровне Y + опора снизу)
+            if (b == 18 && lvl > 0 && !waterCanReplace(waterGetBlk(blocks, x, y - 1, z))) {
+                int srcNeighbors = 0;
+                for (int d = 0; d < 4; d++) {
+                    if (waterGetBlk(blocks, x + WATER_DXS[d], y, z + WATER_DZS[d]) == 18 && getWaterLevel(x + WATER_DXS[d], y, z + WATER_DZS[d]) == 0) {
+                        srcNeighbors++;
+                    }
+                }
+                if (srcNeighbors >= 2) {
+                    lvl = 0;
+                    setWaterLevel(x, y, z, 0);
+                    notifyWaterAround(blocks, x, y, z);
+                }
+            }
+
+            // 3. Проверка подпитки и высыхания для текучей жидкости (lvl > 0)
+            if (lvl > 0) {
+                boolean fedAbove = (waterGetBlk(blocks, x, y + 1, z) == b);
+                int minNeighbor = 99;
+                for (int d = 0; d < 4; d++) {
+                    if (waterGetBlk(blocks, x + WATER_DXS[d], y, z + WATER_DZS[d]) == b) {
+                        int nl = getWaterLevel(x + WATER_DXS[d], y, z + WATER_DZS[d]);
+                        if (nl < minNeighbor) minNeighbor = nl;
+                    }
+                }
+                int expectedLvl = fedAbove ? 1 : (minNeighbor + 1);
+                if (expectedLvl > maxSpread) {
+                    waterSetBlk(blocks, x, y, z, (byte) 0);
+                    setWaterLevel(x, y, z, 0);
+                    notifyWaterAround(blocks, x, y, z);
+                    continue;
+                } else if (expectedLvl != lvl) {
+                    lvl = expectedLvl;
+                    setWaterLevel(x, y, z, lvl);
+                    notifyWaterAround(blocks, x, y, z);
+                }
+            }
+
+            // 4. Падение вниз или стремление к ближайшему спуску вниз (y - 1)
+            byte below = waterGetBlk(blocks, x, y - 1, z);
+            if (waterCanReplace(below)) {
+                waterSetBlk(blocks, x, y - 1, z, b);
+                setWaterLevel(x, y - 1, z, 1);
+                notifyWaterAround(blocks, x, y - 1, z);
+            } else if (below == b) {
+                if (getWaterLevel(x, y - 1, z) > 1) {
+                    setWaterLevel(x, y - 1, z, 1);
+                    notifyWaterAround(blocks, x, y - 1, z);
+                }
+            } else if (lvl < maxSpread) {
+                int minSlope = 99;
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + WATER_DXS[d], nz = z + WATER_DZS[d];
+                    byte nb = waterGetBlk(blocks, nx, y, nz);
+                    if (!waterCanReplace(nb) && nb != b) {
+                        waterSlopeBuf[d] = 99;
+                    } else if (isWaterDownwardFlow(blocks, nx, y, nz, b)) {
+                        waterSlopeBuf[d] = 0;
+                    } else {
+                        waterSlopeBuf[d] = getWaterSlopeDistance(blocks, nx, y, nz, b, d, 1);
+                    }
+                    if (waterSlopeBuf[d] < minSlope) minSlope = waterSlopeBuf[d];
+                }
+
+                for (int d = 0; d < 4; d++) {
+                    if (minSlope < 99 && waterSlopeBuf[d] > minSlope) continue; // Течём только к ближайшему спуску!
+                    int nx = x + WATER_DXS[d], nz = z + WATER_DZS[d];
+                    if (waterCanReplace(waterGetBlk(blocks, nx, y, nz))) {
+                        waterSetBlk(blocks, nx, y, nz, b);
+                        setWaterLevel(nx, y, nz, lvl + 1);
+                        notifyWaterAround(blocks, nx, y, nz);
+                    }
+                }
+            }
+        }
+    }
 }

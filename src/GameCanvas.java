@@ -20,7 +20,6 @@ public class GameCanvas extends Canvas implements Runnable {
     public volatile boolean running = true;
     private int state = ST_MENU;
     private boolean settingsFromPause = false;
-    private WaterSystem waterSys = new WaterSystem();
     private int liquidTickCounter = 0;
  
 
@@ -803,9 +802,9 @@ public class GameCanvas extends Canvas implements Runnable {
     private void tickGame() {
         liquidTickCounter++;
         if (liquidTickCounter % 4 == 0) {
-            waterSys.tick(blocks, (liquidTickCounter % 8 == 0));
-            if (waterSys.solidChanged) {
-                waterSys.solidChanged = false;
+            WorldGen.tickWater(blocks, (liquidTickCounter % 8 == 0));
+            if (WorldGen.waterSolidChanged) {
+                WorldGen.waterSolidChanged = false;
                 rebuildRoofHeight();
                 renderer.markVisDirty();
             }
@@ -1923,7 +1922,7 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (oldId != 64 && id == 64) {
             setSpawnerMob(x, y, z, Mob.TYPE_BLAZE);
         }
-        waterSys.notifyAround(blocks, x, y, z);
+        WorldGen.notifyWaterAround(blocks, x, y, z);
         if (!portalUpdating) {
             if (id == 44) {
                 tryLightPortal(x, y, z);
@@ -2307,7 +2306,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 freshlyGenerated = true;
             }
             blocks = netherBlocks;
-            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
             rebuildRoofHeight();
             drops = netherDrops;
             mobs = netherMobs;
@@ -2323,7 +2322,7 @@ public class GameCanvas extends Canvas implements Runnable {
             WorldGen.setSize(overworldSize);
             if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
             blocks = overworldBlocks;
-            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
             rebuildRoofHeight();
             drops = overworldDrops;
             mobs = overworldMobs;
@@ -2482,7 +2481,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 endBlocks = WorldGen.generateEnd(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
-                waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                 rebuildRoofHeight();
                 endMobs.removeAllElements();
                 endDrops.removeAllElements();
@@ -2505,7 +2504,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 endSize = WorldGen.getEndSize(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
-                waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                 rebuildRoofHeight();
                 drops = endDrops;
                 mobs = endMobs;
@@ -2558,7 +2557,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 chestStorage = overworldChests;
                 MenuUI.showMsg(MenuUI.MSG_ENTER_OVERWORLD);
             }
-            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
             rebuildRoofHeight();
 
             if (endReturnX >= 0f && endReturnZ >= 0f && endReturnX < WorldGen.W && endReturnZ < WorldGen.D) {
@@ -2707,7 +2706,7 @@ public class GameCanvas extends Canvas implements Runnable {
         int sw = getWidth(), sh = getHeight();
         if (state == ST_GAME) {
             boolean headInWater = (getBlock((int) Math.floor(px), (int) Math.floor(py + getEyeHeight()), (int) Math.floor(pz)) == 18);
-            renderer.render(g, sw, sh, resScale, blocks, waterSys.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether, inEnd, activePortalType);
+            renderer.render(g, sw, sh, resScale, blocks, WorldGen.liqLvl, drops, mobs, arrows, spawners, px, py + getEyeHeight(), pz, yaw, pitch, renderDist, lodDist, worldTime, hitX, hitY, hitZ, headInWater, portalTicks, inNether, inEnd, activePortalType);
             if (state == ST_GAME) {
                 int dragonHp = -1;
                 boolean dragonHealing = false;
@@ -2908,18 +2907,18 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
 
                 if (item == 106 && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
-                    waterSys.setLevel(placeX, placeY, placeZ, 0);
+                    WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, (byte) 18);
                     if (!isCreative) { invItem[hotIdx] = 114; invCount[hotIdx] = 1; }
                     return;
                 }
                 if (item == 164 && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
-                    waterSys.setLevel(placeX, placeY, placeZ, 0);
+                    WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, (byte) 32);
                     if (!isCreative) { invItem[hotIdx] = 114; invCount[hotIdx] = 1; }
                     return;
                 }
-                if (item == 114 && placeX != -1 && waterSys.getLevel(placeX, placeY, placeZ) == 0) {
+                if (item == 114 && placeX != -1 && WorldGen.getWaterLevel(placeX, placeY, placeZ) == 0) {
                     byte fluid = getBlock(placeX, placeY, placeZ);
                     if (fluid == 18 || fluid == 32) {
                         setBlock(placeX, placeY, placeZ, (byte) 0);
@@ -2979,7 +2978,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         if (dir == 3) blk = 73;
                         else blk = (byte) (37 + dir);
                     }
-                    if (blk == 18 || blk == 32) waterSys.setLevel(placeX, placeY, placeZ, 0);
+                    if (blk == 18 || blk == 32) WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, blk);
                     if (blk == 14 || blk == 21) settleSandColumn(placeX, placeY, placeZ);
                     if (!isCreative) {
@@ -3237,7 +3236,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     rebuildRoofHeight();
                     renderer.markVisDirty();
                     renderer.forceLightUpdate();
-                    waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                    WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                     scanSpawners();
                     int[] savedPlayer = WorldGen.loadPlayerData(currentWorldName, invItem, invCount, armorItem);
                     if (savedPlayer != null) {
@@ -3300,7 +3299,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     rebuildRoofHeight();
                     renderer.markVisDirty();
                     renderer.forceLightUpdate();
-                    waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                    WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
                     boolean savedOk = WorldGen.saveWorld(currentWorldName, overworldBlocks, overworldSize);
                     lastSaveError = savedOk ? null : (WorldGen.lastError != null ? WorldGen.lastError : (MenuUI.isEn() ? "Failed to save world" : "Не удалось сохранить мир"));
@@ -3332,7 +3331,7 @@ public class GameCanvas extends Canvas implements Runnable {
                      arrows = overworldArrows;
                      spawners = overworldSpawners;
                      chestStorage = overworldChests;
-                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                     WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                      rebuildRoofHeight();
                      renderer.markVisDirty();
                      renderer.forceLightUpdate();
