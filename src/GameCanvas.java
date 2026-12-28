@@ -42,6 +42,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private Vector worlds = new Vector();
     private int worldIdx = 0;
     private String currentWorldName = "World1";
+    private String lastSaveError = null;
 
     private int createIdx = 0, templateType = 0;
     private int newWorldSize = 16;
@@ -162,7 +163,8 @@ public class GameCanvas extends Canvas implements Runnable {
     public GameCanvas(MainMidlet m) {
         this.midlet = m;
         this.renderer = new Renderer3D();
-        MenuUI.bgTile = this.renderer.menuBgTile;            
+        MenuUI.bgTile = this.renderer.menuBgTile;
+        MenuUI.loadLanguage();
         setFullScreenMode(true);
     }
 
@@ -255,6 +257,58 @@ public class GameCanvas extends Canvas implements Runnable {
     public void savePlayerState() {
         if (!inWorldSession || currentWorldName == null) return;
         WorldGen.savePlayerData(currentWorldName, invItem, invCount, armorItem, selectedSlot, keepInventory, maxEntities);
+    }
+
+    public synchronized boolean saveWorldState() {
+        if (!inWorldSession || currentWorldName == null) return true;
+        if (inEnd) endBlocks = blocks;
+        else if (inNether) netherBlocks = blocks;
+        else overworldBlocks = blocks;
+
+        int savedActiveSize = WorldGen.W;
+        boolean ok = true;
+        String err = null;
+        try {
+            WorldGen.setSize(overworldSize);
+            if (overworldBlocks != null) {
+                if (!WorldGen.saveWorld(currentWorldName, overworldBlocks, overworldSize)) {
+                    ok = false;
+                    err = WorldGen.lastError;
+                }
+            }
+            if (netherBlocks != null) {
+                if (!NetherGen.saveNether(currentWorldName, netherBlocks, overworldSize)) {
+                    ok = false;
+                    if (err == null) err = WorldGen.lastError;
+                }
+                if (netherChestX != -1) {
+                    int[][] fcData = (int[][]) netherChests.get(netherChestX + "," + netherChestY + "," + netherChestZ);
+                    if (fcData != null) {
+                        if (!NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData)) {
+                            ok = false;
+                            if (err == null) err = WorldGen.lastError;
+                        }
+                    }
+                }
+            }
+            if (endBlocks != null) {
+                if (!EndGen.saveEnd(currentWorldName, endBlocks, endSize)) {
+                    ok = false;
+                    if (err == null) err = WorldGen.lastError;
+                }
+            }
+            if (!WorldGen.savePlayerData(currentWorldName, invItem, invCount, armorItem, selectedSlot, keepInventory, maxEntities)) {
+                ok = false;
+                if (err == null) err = WorldGen.lastError;
+            }
+        } catch (Throwable t) {
+            ok = false;
+            err = (MenuUI.langEn ? "Save: " : "Сохранение: ") + t.toString();
+        } finally {
+            WorldGen.setSize(savedActiveSize);
+        }
+        lastSaveError = ok ? null : (err != null ? err : (MenuUI.langEn ? "Failed to save world" : "Не удалось сохранить мир"));
+        return ok;
     }
 
     public boolean addItemToInventory(int itemId) {
@@ -2217,7 +2271,7 @@ public class GameCanvas extends Canvas implements Runnable {
         portalUpdating = false;
     }
 
-    private void switchDimension(int tx, int ty, int tz) {
+    private synchronized void switchDimension(int tx, int ty, int tz) {
         if (inEnd) {
             endBlocks = blocks;
             inEnd = false;
@@ -2252,6 +2306,8 @@ public class GameCanvas extends Canvas implements Runnable {
                 freshlyGenerated = true;
             }
             blocks = netherBlocks;
+            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            rebuildRoofHeight();
             drops = netherDrops;
             mobs = netherMobs;
             arrows = netherArrows;
@@ -2266,6 +2322,8 @@ public class GameCanvas extends Canvas implements Runnable {
             WorldGen.setSize(overworldSize);
             if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
             blocks = overworldBlocks;
+            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            rebuildRoofHeight();
             drops = overworldDrops;
             mobs = overworldMobs;
             arrows = overworldArrows;
@@ -2275,8 +2333,6 @@ public class GameCanvas extends Canvas implements Runnable {
             ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
         }
 
-        waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
-        rebuildRoofHeight();
         renderer.markVisDirty();
         renderer.forceLightUpdate();
 
@@ -2360,7 +2416,7 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private void setEndReturnPortalLit(boolean lit) {
-        if (blocks == null) return;
+        if (blocks == null || blocks.length < WorldGen.W * WorldGen.H * WorldGen.D) return;
         int cx = EndGen.returnPortalX;
         int cy = EndGen.returnPortalY;
         int cz = EndGen.returnPortalZ;
@@ -2406,7 +2462,7 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
 
-    private void switchEndDimension() {
+    private synchronized void switchEndDimension() {
         if (!inEnd) {
             endReturnFromNether = inNether;
             endReturnX = px;
@@ -2420,16 +2476,19 @@ public class GameCanvas extends Canvas implements Runnable {
             }
 
             inEnd = true;
-            if (endBlocks == null) {
+            if (endBlocks == null || endBlocks.length < EndGen.getEndSize(endSize) * WorldGen.H * EndGen.getEndSize(endSize)) {
                 endSize = EndGen.getEndSize(overworldSize);
                 endBlocks = EndGen.generate(endSize);
+                WorldGen.setSize(endSize);
+                blocks = endBlocks;
+                waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                rebuildRoofHeight();
                 endMobs.removeAllElements();
                 endDrops.removeAllElements();
                 endArrows.removeAllElements();
                 endSpawners.removeAllElements();
                 endChests.clear();
                 endNeedsCrystalScan = false;
-                blocks = endBlocks;
                 drops = endDrops;
                 mobs = endMobs;
                 arrows = endArrows;
@@ -2442,8 +2501,11 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnEnderDragon();
                 }
             } else {
+                endSize = EndGen.getEndSize(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
+                waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+                rebuildRoofHeight();
                 drops = endDrops;
                 mobs = endMobs;
                 arrows = endArrows;
@@ -2495,6 +2557,8 @@ public class GameCanvas extends Canvas implements Runnable {
                 chestStorage = overworldChests;
                 ScreenMessage.show(ScreenMessage.MSG_ENTER_OVERWORLD);
             }
+            waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
+            rebuildRoofHeight();
 
             if (endReturnX >= 0f && endReturnZ >= 0f && endReturnX < WorldGen.W && endReturnZ < WorldGen.D) {
                 px = endReturnX;
@@ -2508,8 +2572,6 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
 
-        waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
-        rebuildRoofHeight();
         renderer.markVisDirty();
         renderer.forceLightUpdate();
 
@@ -2659,6 +2721,15 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } else if (state == ST_MENU) {
             MenuUI.drawMenu(g, sw, sh, menuIdx);
+            if (lastSaveError != null) {
+                g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                g.setColor(0xFF7A1414);
+                g.fillRect(4, sh - 20, sw - 8, 16);
+                g.setColor(0xFFFFFFFF);
+                g.drawRect(4, sh - 20, sw - 8, 16);
+                g.drawString(lastSaveError, 8, sh - 18, Graphics.TOP | Graphics.LEFT);
+                g.setFont(Font.getDefaultFont());
+            }
         } else if (state == ST_SETTINGS) {
             MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, hudSize, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
         } else if (state == ST_CHEATS) {
@@ -3061,7 +3132,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP && sugs.size() > 0) chat.sugIdx = (chat.sugIdx + sugs.size() - 1) % sugs.size();
             else if (action == DOWN && sugs.size() > 0) chat.sugIdx = (chat.sugIdx + 1) % sugs.size();
             else if (keyCode == KEY_NUM5) { chat.submit(this); renderer.forceLightUpdate(); state = ST_GAME; }
-            else if (action == FIRE) midlet.openInput("Чат / команда", chat.draft, 80, false, INP_CHAT);
+            else if (action == FIRE) midlet.openInput(MenuUI.langEn ? "Chat / command" : "Чат / команда", chat.draft, 80, false, INP_CHAT);
             return;
         }
         if (state == ST_PAUSE) {
@@ -3071,24 +3142,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (pauseIdx == 0) state = ST_GAME;
                 else if (pauseIdx == 1) { settingsFromPause = true; settingsIdx = 0; state = ST_SETTINGS; }
                 else {
-                    if (inEnd) endBlocks = blocks;
-                    else if (inNether) netherBlocks = blocks;
-                    else overworldBlocks = blocks;
-                    int savedActiveSize = WorldGen.W;
-                    WorldGen.setSize(overworldSize);
-                    if (overworldBlocks != null) WorldGen.saveWorld(currentWorldName, overworldBlocks);
-                    if (netherBlocks != null) {
-                        NetherGen.saveNether(currentWorldName, netherBlocks);
-                        if (netherChestX != -1) {
-                            int[][] fcData = (int[][]) netherChests.get(netherChestX + "," + netherChestY + "," + netherChestZ);
-                            if (fcData != null) NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData);
-                        }
-                    }
-                    if (endBlocks != null) {
-                        EndGen.saveEnd(currentWorldName, endBlocks, endSize);
-                    }
-                    WorldGen.setSize(savedActiveSize);
-                    savePlayerState();
+                    saveWorldState();
                     inWorldSession = false;
                     ScreenMessage.clear();
                     state = ST_MENU;
@@ -3103,7 +3157,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 else midlet.destroyApp(true);
             }
         } else if (state == ST_SETTINGS) {
-            int maxOpt = (settingsFromPause && cheatsEnabled) ? 10 : 9;
+            int maxOpt = (settingsFromPause && cheatsEnabled) ? 11 : 10;
             if (keyCode == KEY_POUND) { state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
             if (action == UP) settingsIdx = (settingsIdx + maxOpt - 1) % maxOpt;
             else if (action == DOWN) settingsIdx = (settingsIdx + 1) % maxOpt;
@@ -3111,12 +3165,13 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (settingsIdx == 0) soundOn = !soundOn;
                 else if (settingsIdx == 1) showFps = !showFps;
                 else if (settingsIdx == 2) resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100)));
-                else if (settingsIdx == 3) midlet.openInput("Размер HUD (50-300)", String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
-                else if (settingsIdx == 4) midlet.openInput("Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
-                else if (settingsIdx == 5) midlet.openInput("ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
+                else if (settingsIdx == 3) midlet.openInput(MenuUI.langEn ? "HUD Size (50-300)" : "Размер HUD (50-300)", String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
+                else if (settingsIdx == 4) midlet.openInput(MenuUI.langEn ? "Textures (2-256)" : "Текстуры (2-256)", String.valueOf(renderDist), 3, true, INP_RENDER);
+                else if (settingsIdx == 5) midlet.openInput(MenuUI.langEn ? "LODs (2-256)" : "ЛОДы (2-256)", String.valueOf(lodDist), 3, true, INP_LOD);
                 else if (settingsIdx == 6) camTapMode = !camTapMode;
                 else if (settingsIdx == 7) cheatsEnabled = !cheatsEnabled;
-                else if (settingsIdx == 8 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
+                else if (settingsIdx == 8) MenuUI.setLanguage(!MenuUI.langEn);
+                else if (settingsIdx == 9 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
                 else state = settingsFromPause ? ST_PAUSE : ST_MENU;
             }
         } else if (state == ST_CHEATS) {
@@ -3124,7 +3179,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) cheatsIdx = (cheatsIdx + 3) % 4;
             else if (action == DOWN) cheatsIdx = (cheatsIdx + 1) % 4;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (cheatsIdx == 0) midlet.openInput("Время (0-24000)", String.valueOf(worldTime), 5, true, INP_TIME);
+                if (cheatsIdx == 0) midlet.openInput(MenuUI.langEn ? "Time (0-24000)" : "Время (0-24000)", String.valueOf(worldTime), 5, true, INP_TIME);
                 else if (cheatsIdx == 1) { isCreative = !isCreative; if (!isCreative) isFlying = false; }
                 else if (cheatsIdx == 2) { gameruleIdx = 0; state = ST_GAMERULES; }
                 else state = ST_SETTINGS;
@@ -3134,7 +3189,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) gameruleIdx = (gameruleIdx + 2) % 3;
             else if (action == DOWN) gameruleIdx = (gameruleIdx + 1) % 3;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (gameruleIdx == 0) midlet.openInput("Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
+                if (gameruleIdx == 0) midlet.openInput(MenuUI.langEn ? "Entities (2-256)" : "Сущности (2-256)", String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
                 else if (gameruleIdx == 1) {
                     keepInventory = !keepInventory;
                     savePlayerState();
@@ -3150,9 +3205,11 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (worldIdx == 0) { newWorldName = "World" + (worlds.size() + 1); createIdx = 0; state = ST_CREATE; }
                 else {
                     currentWorldName = (String) worlds.elementAt(worldIdx - 1);
+                    lastSaveError = null;
                     resetDimensionState();
                     overworldBlocks = WorldGen.loadWorld(currentWorldName);
-                    if (overworldBlocks == null) overworldBlocks = WorldGen.generate(16, 0, null);
+                    boolean loadFailed = (overworldBlocks == null);
+                    if (loadFailed) overworldBlocks = WorldGen.generate(16, 0, null);
                     overworldSize = WorldGen.W;
                     netherBlocks = NetherGen.loadNether(currentWorldName);
                     if (netherBlocks != null) {
@@ -3162,10 +3219,11 @@ public class GameCanvas extends Canvas implements Runnable {
                         }
                     }
                     endBlocks = EndGen.loadEnd(currentWorldName);
-                    if (endBlocks != null) {
+                    if (endBlocks != null && endBlocks.length == EndGen.lastLoadedSize * WorldGen.H * EndGen.lastLoadedSize) {
                         endSize = EndGen.lastLoadedSize;
                         endNeedsCrystalScan = true;
                     } else {
+                        endBlocks = null;
                         endSize = EndGen.getEndSize(overworldSize);
                         endNeedsCrystalScan = false;
                     }
@@ -3196,6 +3254,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
                     ScreenMessage.clear();
+                    if (loadFailed) ScreenMessage.show(MenuUI.langEn ? "Failed to load world!" : "Ошибка загрузки мира!");
                     state = ST_GAME;
                 }
             }
@@ -3216,11 +3275,11 @@ public class GameCanvas extends Canvas implements Runnable {
             if (action == UP) createIdx = (createIdx + 5) % 6;
             else if (action == DOWN) createIdx = (createIdx + 1) % 6;
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (createIdx == 0) midlet.openInput("Название мира", newWorldName, 20, false, INP_WNAME);
-                else if (createIdx == 1) midlet.openInput("Размер мира (8-256)", String.valueOf(newWorldSize), 3, true, INP_WSIZE);
+                if (createIdx == 0) midlet.openInput(MenuUI.langEn ? "World Name" : "Название мира", newWorldName, 20, false, INP_WNAME);
+                else if (createIdx == 1) midlet.openInput(MenuUI.langEn ? "World Size (8-256)" : "Размер мира (8-256)", String.valueOf(newWorldSize), 3, true, INP_WSIZE);
                 else if (createIdx == 2) templateType = (templateType + 1) % 3;
                 else if (createIdx == 3) isCreative = !isCreative;
-                else if (createIdx == 4 && templateType == 2) midlet.openInput("Слои", customPattern, 120, false, INP_PATTERN);
+                else if (createIdx == 4 && templateType == 2) midlet.openInput(MenuUI.langEn ? "Layers" : "Слои", customPattern, 120, false, INP_PATTERN);
                 else if (createIdx == 5) {
                     currentWorldName = newWorldName;
                     resetDimensionState();
@@ -3238,7 +3297,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     renderer.forceLightUpdate();
                     waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
                     spawners.removeAllElements();
-                    WorldGen.saveWorld(currentWorldName, overworldBlocks);
+                    boolean savedOk = WorldGen.saveWorld(currentWorldName, overworldBlocks, overworldSize);
+                    lastSaveError = savedOk ? null : (WorldGen.lastError != null ? WorldGen.lastError : (MenuUI.langEn ? "Failed to save world" : "Не удалось сохранить мир"));
                     keepInventory = false;
                     initInventoryForMode();
                     inWorldSession = true;
@@ -3247,6 +3307,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
                     ScreenMessage.clear();
+                    if (!savedOk) ScreenMessage.show(MenuUI.langEn ? "Failed to save world!" : "Ошибка сохранения мира!");
                     state = ST_GAME;
                 }
             }

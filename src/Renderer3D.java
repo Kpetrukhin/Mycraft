@@ -1388,7 +1388,8 @@ public class Renderer3D {
     }
     private float getFluidTopH(byte[] blocks, byte[] liqLvl, int x, int y, int z, byte id) {
         if (getRawBlk(blocks, x, y + 1, z) == id) return 1.0f;
-        int lvl = (liqLvl != null) ? (liqLvl[(y * WorldGen.D + z) * WorldGen.W + x] & 0xFF) : 0;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        int lvl = (liqLvl != null && idx >= 0 && idx < liqLvl.length) ? (liqLvl[idx] & 0xFF) : 0;
         return (lvl == 0) ? 0.88f : Math.max(0.14f, 0.85f - lvl * 0.10f);
     }
     

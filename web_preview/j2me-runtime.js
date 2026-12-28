@@ -220,11 +220,32 @@
     return J.sleep(ms);
   };
 
-  // ---- RecordStore (localStorage-backed RMS) ----
+  // ---- RecordStore (localStorage-backed multi-record RMS) ----
   var RMS_PREFIX = 'mycraft_j2me_rms_';
   function getMemoryStore() {
     if (!J._memRms) J._memRms = Object.create(null);
     return J._memRms;
+  }
+  function rmsGetRaw(name) {
+    try {
+      return global.localStorage.getItem(RMS_PREFIX + name);
+    } catch (e) {
+      return getMemoryStore()[name] || null;
+    }
+  }
+  function rmsSetRaw(name, val) {
+    try {
+      global.localStorage.setItem(RMS_PREFIX + name, val);
+    } catch (e) {
+      getMemoryStore()[name] = val;
+    }
+  }
+  function rmsRemoveRaw(name) {
+    try {
+      global.localStorage.removeItem(RMS_PREFIX + name);
+    } catch (e) {
+      delete getMemoryStore()[name];
+    }
   }
   function rmsListKeys() {
     var out = [];
@@ -239,61 +260,137 @@
     }
     return out;
   }
-  function rmsSaveBytes(name, byteArr) {
+  function bytesToB64(byteArr) {
     var bin = '';
     for (var i = 0; i < byteArr.length; i++) bin += String.fromCharCode(byteArr[i] & 0xff);
-    var b64 = (typeof btoa === 'function') ? btoa(bin) : Buffer.from(byteArr).toString('base64');
-    try {
-      global.localStorage.setItem(RMS_PREFIX + name, b64);
-    } catch (e) {
-      getMemoryStore()[name] = b64;
-    }
+    return (typeof btoa === 'function') ? btoa(bin) : Buffer.from(byteArr).toString('base64');
   }
-  function rmsLoadBytes(name) {
-    var b64 = null;
-    try {
-      b64 = global.localStorage.getItem(RMS_PREFIX + name);
-    } catch (e) {
-      b64 = getMemoryStore()[name] || null;
-    }
-    if (!b64) return null;
+  function b64ToBytes(b64) {
+    if (b64 === null || b64 === undefined) return null;
     var bin = (typeof atob === 'function') ? atob(b64) : Buffer.from(b64, 'base64').toString('binary');
     var out = new Int8Array(bin.length);
     for (var i = 0; i < bin.length; i++) out[i] = J.toByte(bin.charCodeAt(i));
     return out;
   }
+  function rmsLoadStore(name) {
+    var raw = rmsGetRaw(name);
+    if (!raw) return null;
+    if (raw.charAt(0) === '{') {
+      try {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.records) {
+          return {
+            nextId: Math.max(1, parsed.nextId | 0),
+            records: parsed.records
+          };
+        }
+      } catch (e) {}
+    }
+    // Backward compatibility with legacy single-record base64 entries
+    return { nextId: 2, records: { '1': raw } };
+  }
+  function rmsSaveStore(name, store) {
+    rmsSetRaw(name, JSON.stringify(store));
+  }
+  function rmsSortedIds(store) {
+    var ids = [];
+    for (var k in store.records) {
+      if (Object.prototype.hasOwnProperty.call(store.records, k)) {
+        ids.push(parseInt(k, 10));
+      }
+    }
+    ids.sort(function (a, b) { return a - b; });
+    return ids;
+  }
+  function sliceBytes(data, offset, numBytes) {
+    var len = Math.max(0, numBytes | 0);
+    var off = offset | 0;
+    var slice = new Int8Array(len);
+    for (var i = 0; i < len; i++) slice[i] = data[off + i];
+    return slice;
+  }
 
   function JRecordStore(name) {
     this._name = name;
+    this._closed = false;
   }
   JRecordStore.listRecordStores = function () {
     var list = rmsListKeys();
     return list.length > 0 ? list : null;
   };
   JRecordStore.deleteRecordStore = function (name) {
-    try {
-      global.localStorage.removeItem(RMS_PREFIX + name);
-    } catch (e) {
-      delete getMemoryStore()[name];
-    }
+    rmsRemoveRaw(name);
   };
   JRecordStore.openRecordStore = function (name, createIfNecessary) {
-    var exists = rmsLoadBytes(name) !== null;
-    if (!exists && !createIfNecessary) {
-      throw new Error('RecordStoreNotFoundException: ' + name);
+    var store = rmsLoadStore(name);
+    if (!store) {
+      if (!createIfNecessary) {
+        throw new Error('RecordStoreNotFoundException: ' + name);
+      }
+      rmsSaveStore(name, { nextId: 1, records: {} });
     }
     return new JRecordStore(name);
   };
+  JRecordStore.prototype.getNumRecords = function () {
+    var store = rmsLoadStore(this._name);
+    if (!store) return 0;
+    return rmsSortedIds(store).length;
+  };
+  JRecordStore.prototype.getNextRecordID = function () {
+    var store = rmsLoadStore(this._name);
+    return store ? store.nextId : 1;
+  };
   JRecordStore.prototype.addRecord = function (data, offset, numBytes) {
-    var slice = new Int8Array(numBytes | 0);
-    for (var i = 0; i < slice.length; i++) slice[i] = data[(offset | 0) + i];
-    rmsSaveBytes(this._name, slice);
-    return 1;
+    var store = rmsLoadStore(this._name) || { nextId: 1, records: {} };
+    var id = store.nextId++;
+    store.records[String(id)] = bytesToB64(sliceBytes(data, offset, numBytes));
+    rmsSaveStore(this._name, store);
+    return id;
   };
-  JRecordStore.prototype.getRecord = function () {
-    return rmsLoadBytes(this._name);
+  JRecordStore.prototype.setRecord = function (recordId, newData, offset, numBytes) {
+    var store = rmsLoadStore(this._name);
+    var key = String(recordId | 0);
+    if (!store || !Object.prototype.hasOwnProperty.call(store.records, key)) {
+      throw new Error('InvalidRecordIDException: ' + recordId);
+    }
+    store.records[key] = bytesToB64(sliceBytes(newData, offset, numBytes));
+    rmsSaveStore(this._name, store);
   };
-  JRecordStore.prototype.closeRecordStore = function () {};
+  JRecordStore.prototype.getRecord = function (recordId) {
+    var store = rmsLoadStore(this._name);
+    if (!store) throw new Error('InvalidRecordIDException: ' + recordId);
+    var id = (recordId === undefined) ? 1 : (recordId | 0);
+    var key = String(id);
+    if (!Object.prototype.hasOwnProperty.call(store.records, key)) {
+      throw new Error('InvalidRecordIDException: ' + id);
+    }
+    return b64ToBytes(store.records[key]);
+  };
+  JRecordStore.prototype.deleteRecord = function (recordId) {
+    var store = rmsLoadStore(this._name);
+    var key = String(recordId | 0);
+    if (!store || !Object.prototype.hasOwnProperty.call(store.records, key)) {
+      throw new Error('InvalidRecordIDException: ' + recordId);
+    }
+    delete store.records[key];
+    rmsSaveStore(this._name, store);
+  };
+  JRecordStore.prototype.enumerateRecords = function () {
+    var store = rmsLoadStore(this._name);
+    var ids = store ? rmsSortedIds(store) : [];
+    var idx = 0;
+    return {
+      hasNextElement: function () { return idx < ids.length; },
+      nextRecordId: function () {
+        if (idx >= ids.length) throw new Error('InvalidRecordIDException');
+        return ids[idx++];
+      },
+      destroy: function () { idx = ids.length; }
+    };
+  };
+  JRecordStore.prototype.closeRecordStore = function () {
+    this._closed = true;
+  };
 
   // ---- MIDP 2.0 UI: Font ----
   function JFont(face, style, size) {

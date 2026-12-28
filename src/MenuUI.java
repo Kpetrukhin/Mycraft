@@ -3,6 +3,8 @@ import java.util.Vector;
 
 public class MenuUI {
     public static Image bgTile = null;
+    public static boolean langEn = false;
+
     public static final String[] BLOCK_NAMES = WorldGen.splitChar(
         "|Трава|Земля|Камень|Дуб|Листва дуба|Берёза|Листва берёзы|Печка|Алмазная руда|Железная руда|" +
         "Угольная руда|Булыжник|Доски|Песок|Деревян. блок|Верстак|Железн. блок|Вода|Сундук|Печка|" +
@@ -12,6 +14,16 @@ public class MenuUI {
         "Незер. кирпичи|Резн. незер. кирпичи|Потреск. незер. кирпичи|Незер. золот. руда|Блок рудн. золота|" +
         "Блок рудн. железа|Незер-кварц. руда|Кварцевый блок|Кварцевая колонна|Кварц. кирпичи|Эндерняк|" +
         "Спавнер мобов|Саженец дуба|Паутина|Рамка портала Энда|Рамка Энда (око)|Портал Энда", '|');
+
+    public static final String[] BLOCK_NAMES_EN = WorldGen.splitChar(
+        "|Grass|Dirt|Stone|Oak Log|Oak Leaves|Birch Log|Birch Leaves|Furnace|Diamond Ore|Iron Ore|" +
+        "Coal Ore|Cobblestone|Oak Planks|Sand|Birch Planks|Crafting Table|Iron Block|Water|Chest|Furnace|" +
+        "Gravel|Bricks|Clay|Diamond Block|Dry Farmland|Wet Farmland|Sandstone|Smooth Sandstone|Bedrock|" +
+        "Obsidian|Netherrack|Lava|Furnace|Furnace|Furnace|Furnace|Chest|Chest|Chest|Wheat (1)|Wheat (2)|" +
+        "Wheat (3)|Wheat|Fire|Glass|Tall Grass|Torch|Cactus|Door|Ladder|Nether Portal|Door|" +
+        "Nether Bricks|Chis. Nether Bricks|Cracked Nether Bricks|Nether Gold Ore|Raw Gold Block|" +
+        "Raw Iron Block|Nether Quartz Ore|Quartz Block|Quartz Pillar|Quartz Bricks|End Stone|" +
+        "Mob Spawner|Oak Sapling|Cobweb|End Portal Frame|End Frame (Eye)|End Portal", '|');
 
     public static final int[] CREATIVE_BLOCKS = {
         1, 2, 3, 4, 5, 6, 7, 13, 12, 14, 21, 23, 27, 28,
@@ -34,6 +46,19 @@ public class MenuUI {
         "Золотые ботинки|Золотой меч|Золотая лопата|Золотая кирка|Золотая мотыга|Золотой топор|" +
         "Золотой самородок|Золотой слиток|Рудное золото||Яйцо: Магма-куб|Кристалл Края", '|');
 
+    public static final String[] ITEM_NAMES_EN = WorldGen.splitChar(
+        "Stick|Egg: Chicken|Wood Axe|Wood Hoe|Iron Axe|Water Bucket|Diamond Legs|Diamond Chest|" +
+        "Feather|Egg: Pig|Wood Pickaxe|Wood Shovel|Iron Hoe|Bucket|Diamond Sword|Diamond Boots|" +
+        "Raw Porkchop|Stone Shovel|Stone Axe|Wood Sword|Iron Pickaxe|Charcoal|Diamond Pickaxe|Diamond Shovel|" +
+        "Cooked Pork|Stone Sword|Stone Pickaxe|Stone Hoe|Iron Shovel|Diamond|Diamond Axe|Diamond Hoe|" +
+        "Raw Chicken|Cooked Chicken|Coal|Iron Ingot|Iron Sword|Apple|Rotten Flesh|Clay Ball|" +
+        "Iron Nugget|Raw Iron|Iron Boots|Iron Legs|Iron Chest|Iron Helmet|Arrow|" +
+        "Bow|Bread|Wheat|Wheat Seeds|Flint & Steel|Flint|Brick|Bone|Diamond Helmet||||Gold Chest||" +
+        "String|Nether Quartz|Lava Bucket|Golden Apple|Gold Helmet||||Gold Legs|Egg: Zombie|" +
+        "Egg: Skeleton|Egg: Blaze|Blaze Rod|Blaze Powder|Ender Pearl|Eye of Ender|Magma Cream||" +
+        "Gold Boots|Gold Sword|Gold Shovel|Gold Pickaxe|Gold Hoe|Gold Axe|" +
+        "Gold Nugget|Gold Ingot|Raw Gold||Egg: Magma Cube|End Crystal", '|');
+
     // Все 82 уникальных предмета (автоматически из непустых имён ITEM_NAMES)
     public static final int[] CREATIVE_ITEMS = buildCreativeItems(ITEM_NAMES);
 
@@ -46,10 +71,30 @@ public class MenuUI {
         return out;
     }
 
+    public static void setLanguage(boolean en) {
+        langEn = en;
+        ScreenMessage.applyLanguage(en);
+        try {
+            WorldGen.saveSingleRecord("cfg_lang", new byte[]{ (byte) (en ? 1 : 0) });
+        } catch (Throwable t) {}
+    }
+
+    public static void loadLanguage() {
+        boolean en = false;
+        try {
+            byte[] rec = WorldGen.loadLatestRecord("cfg_lang");
+            if (rec != null && rec.length >= 1) en = (rec[0] != 0);
+        } catch (Throwable t) {}
+        langEn = en;
+        ScreenMessage.applyLanguage(en);
+    }
+
     public static String getItemName(int id) {
-        if (id >= 1 && id < BLOCK_NAMES.length) return BLOCK_NAMES[id];
-        if (id >= 101 && (id - 101) < ITEM_NAMES.length) return ITEM_NAMES[id - 101];
-        return "Предмет #" + id;
+        String[] blocks = langEn ? BLOCK_NAMES_EN : BLOCK_NAMES;
+        String[] items = langEn ? ITEM_NAMES_EN : ITEM_NAMES;
+        if (id >= 1 && id < blocks.length) return blocks[id];
+        if (id >= 101 && (id - 101) < items.length) return items[id - 101];
+        return (langEn ? "Item #" : "Предмет #") + id;
     }
 
 
@@ -91,7 +136,9 @@ public class MenuUI {
         if (dragonHp >= 0 && dragonMaxHp > 0) {
             int shownHp = dragonHp;
             if (shownHp > dragonMaxHp) shownHp = dragonMaxHp;
-            String dTitle = (sw <= 140 ? "Дракон " : "Эндер Дракон ") + shownHp + "/" + dragonMaxHp;
+            String dName = langEn ? (sw <= 140 ? "Dragon " : "Ender Dragon ")
+                                    : (sw <= 140 ? "Дракон " : "Эндер Дракон ");
+            String dTitle = dName + shownHp + "/" + dragonMaxHp;
             if (dragonHealing) dTitle = dTitle + " +2";
             int bossFs = (sw <= 140 || hs < 85) ? Font.SIZE_SMALL : fSz;
             int bossFH = bossFs == Font.SIZE_SMALL ? 9 : (bossFs == Font.SIZE_LARGE ? 13 : 11);
@@ -158,7 +205,9 @@ public class MenuUI {
         }
 
         int hi = 25 + selectedSlot, ci = invItem[hi], cc = invCount[hi];
-        String info = ((ci > 0 && cc > 0) ? (getItemName(ci) + " x" + cc) : "Пусто") + (crouching ? " [Присед]" : "");
+        String emptyStr = langEn ? "Empty" : "Пусто";
+        String sneakStr = langEn ? " [Sneak]" : " [Присед]";
+        String info = ((ci > 0 && cc > 0) ? (getItemName(ci) + " x" + cc) : emptyStr) + (crouching ? sneakStr : "");
         int iX = Math.max(2, (4 * hs + 50) / 100), iH = Math.max(fH + 3, (16 * hs + 50) / 100);
         int iW = Math.min(sw - iX * 2, Math.max((80 * hs + 50) / 100, info.length() * cW + 10));
         int iY = barY - iH - 2;
@@ -217,8 +266,9 @@ public class MenuUI {
         if (selected) g.drawRect(sx + 1, sy + 1, size - 3, size - 3);
     }
      public static void drawMenu(Graphics g, int sw, int sh, int menuIdx) {
-         clearBg(g, sw, sh, "MYCRAFT v1.0");
-         String[] items = {"Играть", "Настройки", "Выйти"};
+         clearBg(g, sw, sh, "MYCRAFT v1.1");
+         String[] items = langEn ? new String[]{"Play", "Settings", "Quit"}
+                                 : new String[]{"Играть", "Настройки", "Выйти"};
          int startY = Math.max(45, (sh - (items.length * 28)) / 2);
          for (int i = 0; i < items.length; i++) drawBtn(g, sw, items[i], startY + i * 28, menuIdx == i);
      }
@@ -226,18 +276,30 @@ public class MenuUI {
          g.setColor(0xFF3B0A0A);
          g.fillRect(0, 0, sw, sh);
          g.setColor(0xFFFFFFFF);
-         g.drawString("ВЫ ПОГИБЛИ!", sw / 2, sh / 2 - 36, Graphics.TOP | Graphics.HCENTER);
-         drawBtn(g, sw, "Возродиться [OK / 5]", sh / 2 - 6, true);
+         g.drawString(langEn ? "YOU DIED!" : "ВЫ ПОГИБЛИ!", sw / 2, sh / 2 - 36, Graphics.TOP | Graphics.HCENTER);
+         drawBtn(g, sw, langEn ? "Respawn [OK / 5]" : "Возродиться [OK / 5]", sh / 2 - 6, true);
      }
  
     public static void drawSettings(Graphics g, int sw, int sh, boolean soundOn, boolean showFps,
                                     int resScale, int hudSize, int texDist, int lodDist, boolean camTapMode,
                                     boolean cheats, boolean inGame, int idx) {
-        clearBg(g, sw, sh, "НАСТРОЙКИ");
+        clearBg(g, sw, sh, langEn ? "SETTINGS" : "НАСТРОЙКИ");
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
         boolean sc = inGame && cheats;
-        int n = sc ? 10 : 9;
-        String[] l = {
+        int n = sc ? 11 : 10;
+        String[] l = langEn ? new String[]{
+            "Sound: " + (soundOn ? "ON" : "OFF"),
+            "Show FPS: " + (showFps ? "ON" : "OFF"),
+            "Resolution: " + resScale + "%",
+            "HUD Size: " + hudSize + "% [OK]",
+            "Textures: " + texDist + " [OK]",
+            "LODs: " + lodDist + " [OK]",
+            "Camera: " + (camTapMode ? "Tap" : "Hold"),
+            "Cheats: " + (cheats ? "ON" : "OFF"),
+            "Language: ENG",
+            sc ? "Cheats Menu" : "Back",
+            "Back"
+        } : new String[]{
             "Звук: " + (soundOn ? "ВКЛ" : "ВЫКЛ"),
             "Показ FPS: " + (showFps ? "ВКЛ" : "ВЫКЛ"),
             "Разрешение: " + resScale + "%",
@@ -246,6 +308,7 @@ public class MenuUI {
             "ЛОДы: " + lodDist + " [OK]",
             "Камера: " + (camTapMode ? "Тыканье" : "Зажатие"),
             "Читы: " + (cheats ? "ВКЛ" : "ВЫКЛ"),
+            "Язык: RUS",
             sc ? "Меню читов" : "Назад",
             "Назад"
         };
@@ -265,56 +328,57 @@ public class MenuUI {
     }
 
     public static void drawCheatsMenu(Graphics g, int sw, int sh, int worldTime, boolean isCreative, int idx) {
-        clearBg(g, sw, sh, "МЕНЮ ЧИТОВ");
-        drawBtn(g, sw, "Время (0-24000): " + worldTime + " [OK]", 45, idx == 0);
-        drawBtn(g, sw, "Режим: " + (isCreative ? "Творческий" : "Выживание"), 73, idx == 1);
+        clearBg(g, sw, sh, langEn ? "CHEATS MENU" : "МЕНЮ ЧИТОВ");
+        drawBtn(g, sw, (langEn ? "Time (0-24000): " : "Время (0-24000): ") + worldTime + " [OK]", 45, idx == 0);
+        drawBtn(g, sw, (langEn ? "Mode: " : "Режим: ") + (langEn ? (isCreative ? "Creative" : "Survival") : (isCreative ? "Творческий" : "Выживание")), 73, idx == 1);
         drawBtn(g, sw, "gamerule", 101, idx == 2);
-        drawBtn(g, sw, "Назад", 129, idx == 3);
+        drawBtn(g, sw, langEn ? "Back" : "Назад", 129, idx == 3);
     }
 
     public static void drawGamerulesMenu(Graphics g, int sw, int sh, int maxEntities, boolean keepInventory, int idx) {
         clearBg(g, sw, sh, "GAMERULE");
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-        drawBtn(g, sw, "Сущности (2-256): " + maxEntities + " [OK]", 45, idx == 0);
-        drawBtn(g, sw, "keepinventory: " + (keepInventory ? "ВКЛ" : "ВЫКЛ"), 73, idx == 1);
-        drawBtn(g, sw, "Назад", 101, idx == 2);
+        drawBtn(g, sw, (langEn ? "Entities (2-256): " : "Сущности (2-256): ") + maxEntities + " [OK]", 45, idx == 0);
+        drawBtn(g, sw, "keepinventory: " + (langEn ? (keepInventory ? "ON" : "OFF") : (keepInventory ? "ВКЛ" : "ВЫКЛ")), 73, idx == 1);
+        drawBtn(g, sw, langEn ? "Back" : "Назад", 101, idx == 2);
         g.setFont(Font.getDefaultFont());
     }
 
     public static void drawWorlds(Graphics g, int sw, int sh, Vector worlds, int idx) {
-        clearBg(g, sw, sh, "СПИСОК МИРОВ");
-        drawBtn(g, sw, "+ Создать мир", 38, idx == 0);
+        clearBg(g, sw, sh, langEn ? "WORLDS" : "СПИСОК МИРОВ");
+        drawBtn(g, sw, langEn ? "+ Create World" : "+ Создать мир", 38, idx == 0);
         for (int i = 0; i < worlds.size(); i++) drawBtn(g, sw, (String) worlds.elementAt(i), 64 + i * 25, idx == i + 1);
-        g.drawString("* - Удалить | # - Назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        g.drawString(langEn ? "* - Delete | # - Back" : "* - Удалить | # - Назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     public static void drawDeleteConfirm(Graphics g, int sw, int sh, String worldName) {
-        clearBg(g, sw, sh, "УДАЛЕНИЕ МИРА");
-        g.drawString("Удалить мир:", sw / 2, 55, Graphics.TOP | Graphics.HCENTER);
+        clearBg(g, sw, sh, langEn ? "DELETE WORLD" : "УДАЛЕНИЕ МИРА");
+        g.drawString(langEn ? "Delete world:" : "Удалить мир:", sw / 2, 55, Graphics.TOP | Graphics.HCENTER);
         g.drawString("\"" + worldName + "\"?", sw / 2, 75, Graphics.TOP | Graphics.HCENTER);
-        drawBtn(g, sw, "OK / 5 — Удалить", 105, true);
-        drawBtn(g, sw, "# — Отмена", 133, false);
+        drawBtn(g, sw, langEn ? "OK / 5 — Delete" : "OK / 5 — Удалить", 105, true);
+        drawBtn(g, sw, langEn ? "# — Cancel" : "# — Отмена", 133, false);
     }
 
     public static void drawCreate(Graphics g, int sw, int sh, String name, int wSize, int tpl,
                                   boolean creative, String pat, int idx) {
-        clearBg(g, sw, sh, "НОВЫЙ МИР");
-        drawBtn(g, sw, "Имя: " + name + " [OK]", 32, idx == 0);
-        drawBtn(g, sw, "Размер: " + wSize + "x" + wSize + " [OK]", 56, idx == 1);
-        String tName = (tpl == 0) ? "Обычный" : (tpl == 1 ? "Плоский" : "Кастом");
-        drawBtn(g, sw, "Шаблон: " + tName, 80, idx == 2);
-        drawBtn(g, sw, "Режим: " + (creative ? "Творческий" : "Выживание"), 104, idx == 3);
-        String patLabel = (tpl == 2) ? (pat + " [OK]") : "[неактивно]";
-        drawBtn(g, sw, "Слои: " + patLabel, 128, idx == 4);
-        drawBtn(g, sw, "СОЗДАТЬ И ИГРАТЬ", 154, idx == 5);
-        g.drawString("OK/5 - выбрать | # - назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        clearBg(g, sw, sh, langEn ? "NEW WORLD" : "НОВЫЙ МИР");
+        drawBtn(g, sw, (langEn ? "Name: " : "Имя: ") + name + " [OK]", 32, idx == 0);
+        drawBtn(g, sw, (langEn ? "Size: " : "Размер: ") + wSize + "x" + wSize + " [OK]", 56, idx == 1);
+        String tName = langEn ? ((tpl == 0) ? "Normal" : (tpl == 1 ? "Flat" : "Custom"))
+                              : ((tpl == 0) ? "Обычный" : (tpl == 1 ? "Плоский" : "Кастом"));
+        drawBtn(g, sw, (langEn ? "Template: " : "Шаблон: ") + tName, 80, idx == 2);
+        drawBtn(g, sw, (langEn ? "Mode: " : "Режим: ") + (langEn ? (creative ? "Creative" : "Survival") : (creative ? "Творческий" : "Выживание")), 104, idx == 3);
+        String patLabel = (tpl == 2) ? (pat + " [OK]") : (langEn ? "[inactive]" : "[неактивно]");
+        drawBtn(g, sw, (langEn ? "Layers: " : "Слои: ") + patLabel, 128, idx == 4);
+        drawBtn(g, sw, langEn ? "CREATE & PLAY" : "СОЗДАТЬ И ИГРАТЬ", 154, idx == 5);
+        g.drawString(langEn ? "OK/5 - select | # - back" : "OK/5 - выбрать | # - назад", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     public static void drawPause(Graphics g, int sw, int sh, int idx) {
-        clearBg(g, sw, sh, "ПАУЗА");
-        drawBtn(g, sw, "Продолжить", 45, idx == 0);
-        drawBtn(g, sw, "Настройки", 73, idx == 1);
-        drawBtn(g, sw, "Выйти в меню", 101, idx == 2);
+        clearBg(g, sw, sh, langEn ? "PAUSE" : "ПАУЗА");
+        drawBtn(g, sw, langEn ? "Resume" : "Продолжить", 45, idx == 0);
+        drawBtn(g, sw, langEn ? "Settings" : "Настройки", 73, idx == 1);
+        drawBtn(g, sw, langEn ? "Main Menu" : "Выйти в меню", 101, idx == 2);
     }
 
     public static void drawInv(Graphics g, int sw, int sh, boolean isCreative, int tab, int cursor, int heldSlot,
@@ -326,8 +390,9 @@ public class MenuUI {
         g.fillRect(0, 0, sw, sh);
 
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
-        String[] tabs = isCreative ? new String[]{"Сумка", "Блоки", "Вещи", "Крафт", "Броня"}
-                                   : new String[]{"Сумка", "Крафт", "Броня"};
+        String[] tabs = isCreative
+            ? (langEn ? new String[]{"Bag", "Block", "Item", "Craft", "Armor"} : new String[]{"Сумка", "Блоки", "Вещи", "Крафт", "Броня"})
+            : (langEn ? new String[]{"Bag", "Craft", "Armor"} : new String[]{"Сумка", "Крафт", "Броня"});
         int tabCount = tabs.length;
         int tabW = (sw - 8) / tabCount;
         for (int t = 0; t < tabCount; t++) {
@@ -386,10 +451,12 @@ public class MenuUI {
 
             g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
             if (cursor == 30 && isCreative) {
-                label = (heldSlot != -1) ? "OK — удалить предмет" : "Корзина (перенеси сюда)";
+                label = (heldSlot != -1) ? (langEn ? "OK — delete item" : "OK — удалить предмет")
+                                         : (langEn ? "Trash (move here)" : "Корзина (перенеси сюда)");
             } else {
                 int it = invItem[cursor];
-                label = (it > 0 && invCount[cursor] > 0) ? (getItemName(it) + " x" + invCount[cursor] + " [держ.OK]") : "Пустой слот";
+                label = (it > 0 && invCount[cursor] > 0) ? (getItemName(it) + " x" + invCount[cursor] + (langEn ? " [hold OK]" : " [держ.OK]"))
+                                                         : (langEn ? "Empty slot" : "Пустой слот");
             }
             g.setColor(0xFFFFFFFF);
             g.drawString(label, sw / 2, sh - 16, Graphics.TOP | Graphics.HCENTER);
@@ -431,9 +498,9 @@ public class MenuUI {
 
             if (cursor < 4) {
                 int it = craftItem[cursor];
-                label = (it > 0) ? (getItemName(it) + " x" + craftCount[cursor]) : "Сетка 2x2 [OK]";
+                label = (it > 0) ? (getItemName(it) + " x" + craftCount[cursor]) : (langEn ? "2x2 Grid [OK]" : "Сетка 2x2 [OK]");
             } else {
-                label = (craftOutItem > 0) ? (getItemName(craftOutItem) + " x" + craftOutCount) : "Рецепты 2x2";
+                label = (craftOutItem > 0) ? (getItemName(craftOutItem) + " x" + craftOutCount) : (langEn ? "2x2 Recipes" : "Рецепты 2x2");
             }
         } else {
             int startX = sw / 2 - 44;
@@ -447,7 +514,8 @@ public class MenuUI {
             g.setColor(0xFF777777);
             g.drawRect(boxX, boxY, 54, 74);
             if (renderer.playerSprite != null) g.drawImage(renderer.playerSprite, boxX + 27, boxY + 37, Graphics.HCENTER | Graphics.VCENTER);
-            String[] armorNames = {"Шлем", "Нагрудник", "Поножи", "Ботинки"};
+            String[] armorNames = langEn ? new String[]{"Helmet", "Chest", "Legs", "Boots"}
+                                         : new String[]{"Шлем", "Нагрудник", "Поножи", "Ботинки"};
             label = armorNames[cursor] + ": " + getItemName(armorItem[cursor]);
         }
         g.setColor(0xFFFFFFFF);
@@ -458,7 +526,7 @@ public class MenuUI {
     public static void drawChest(Graphics g, int sw, int sh, int cursor,
                                  int[] chestItem, int[] chestCount,
                                  int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, "СУНДУК (5x7)");
+        clearBg(g, sw, sh, langEn ? "CHEST (5x7)" : "СУНДУК (5x7)");
         int cell = 17;
         int startX = (sw - (7 * cell + 12)) / 2;
         int startY = 25;
@@ -468,7 +536,7 @@ public class MenuUI {
                      chestItem[i], chestCount[i], renderer, cursor == i, false, false);
         }
         int it = chestItem[cursor];
-        String label = (it > 0 && chestCount[cursor] > 0) ? (getItemName(it) + " x" + chestCount[cursor]) : "Пусто [OK]";
+        String label = (it > 0 && chestCount[cursor] > 0) ? (getItemName(it) + " x" + chestCount[cursor]) : (langEn ? "Empty [OK]" : "Пусто [OK]");
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
         drawDualBar(g, sw, sh, invItem, invCount, activeMenuSlot, renderer);
@@ -477,7 +545,7 @@ public class MenuUI {
     public static void drawWorkbench(Graphics g, int sw, int sh, int cursor,
                                      int[] wbItem, int[] wbCount, int wbOutItem, int wbOutCount,
                                      int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, "ВЕРСТАК (3x3)");
+        clearBg(g, sw, sh, langEn ? "CRAFTING (3x3)" : "ВЕРСТАК (3x3)");
         int cell = 18;
         int startX = sw / 2 - 50;
         int startY = 26;
@@ -493,9 +561,9 @@ public class MenuUI {
         String label;
         if (cursor < 9) {
             int it = wbItem[cursor];
-            label = (it > 0) ? (getItemName(it) + " x" + wbCount[cursor]) : "Ячейка (OK)";
+            label = (it > 0) ? (getItemName(it) + " x" + wbCount[cursor]) : (langEn ? "Slot (OK)" : "Ячейка (OK)");
         } else {
-            label = (wbOutItem > 0) ? ("Забрать: " + getItemName(wbOutItem) + " x" + wbOutCount) : "Пусто";
+            label = (wbOutItem > 0) ? ((langEn ? "Take: " : "Забрать: ") + getItemName(wbOutItem) + " x" + wbOutCount) : (langEn ? "Empty" : "Пусто");
         }
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
@@ -507,7 +575,7 @@ public class MenuUI {
                                    int outItem, int outCount, int burnTicks, int burnMax,
                                    int cookTicks, int cookMax,
                                    int[] invItem, int[] invCount, int activeMenuSlot, Renderer3D renderer) {
-        clearBg(g, sw, sh, "ПЕЧКА");
+        clearBg(g, sw, sh, langEn ? "FURNACE" : "ПЕЧКА");
         int cell = 20;
         int cx = sw / 2 - 36;
 
@@ -534,10 +602,11 @@ public class MenuUI {
 
         drawCell(g, cx + 60, 40, cell + 2, outItem, outCount, renderer, cursor == 2, false, false);
 
+        String emptyStr = langEn ? "Empty" : "Пусто";
         String label;
-        if (cursor == 0) label = "Сырьё: " + (inItem > 0 ? getItemName(inItem) + " x" + inCount : "Пусто");
-        else if (cursor == 1) label = "Топливо: " + (fuelItem > 0 ? getItemName(fuelItem) + " x" + fuelCount : "Пусто");
-        else label = "Выход: " + (outItem > 0 ? getItemName(outItem) + " x" + outCount : "Пусто");
+        if (cursor == 0) label = (langEn ? "Input: " : "Сырьё: ") + (inItem > 0 ? getItemName(inItem) + " x" + inCount : emptyStr);
+        else if (cursor == 1) label = (langEn ? "Fuel: " : "Топливо: ") + (fuelItem > 0 ? getItemName(fuelItem) + " x" + fuelCount : emptyStr);
+        else label = (langEn ? "Output: " : "Выход: ") + (outItem > 0 ? getItemName(outItem) + " x" + outCount : emptyStr);
 
         g.setColor(0xFFFFFFFF);
         g.drawString(label, sw / 2, sh - 64, Graphics.TOP | Graphics.HCENTER);
@@ -545,7 +614,7 @@ public class MenuUI {
     }
 
     public static void drawChat(Graphics g, int sw, int sh, ChatSystem chat) {
-        clearBg(g, sw, sh, "ЧАТ И КОМАНДЫ");
+        clearBg(g, sw, sh, langEn ? "CHAT & COMMANDS" : "ЧАТ И КОМАНДЫ");
         int y = 34;
         for (int i = 0; i < chat.log.size(); i++) {
             g.setColor(0xFFCCCCCC);
@@ -570,10 +639,10 @@ public class MenuUI {
         g.fillRect(8, sh - 44, sw - 16, 20);
         g.setColor(0xFFFFFFFF);
         g.drawRect(8, sh - 44, sw - 16, 20);
-        String disp = chat.draft.length() > 0 ? chat.draft : "[OK — открыть клавиатуру]";
+        String disp = chat.draft.length() > 0 ? chat.draft : (langEn ? "[OK — open keyboard]" : "[OK — открыть клавиатуру]");
         g.drawString(disp, 12, sh - 40, Graphics.TOP | Graphics.LEFT);
 
-        g.drawString("R - вставка | 5 - отправка | # - выход", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
+        g.drawString(langEn ? "R - paste | 5 - send | # - close" : "R - вставка | 5 - отправка | # - выход", 6, sh - 18, Graphics.TOP | Graphics.LEFT);
     }
 
     

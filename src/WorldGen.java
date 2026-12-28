@@ -1,7 +1,7 @@
+import javax.microedition.rms.RecordEnumeration;
 import javax.microedition.rms.RecordStore;
 import java.util.Vector;
 import java.util.Random;
-import java.io.ByteArrayOutputStream;
 
 public class WorldGen {
     public static int W = 16;
@@ -489,118 +489,459 @@ public class WorldGen {
         return 0;
     }
 
-    public static Vector listWorlds() {
-        Vector list = new Vector();
-        String[] stores = RecordStore.listRecordStores();
-        if (stores != null) {
-            for (int i = 0; i < stores.length; i++) {
-                if (stores[i].startsWith("w_")) list.addElement(stores[i].substring(2));
-            }
+    private static final int RMS_CHUNK_MAGIC = 0xF9;
+    private static final int RMS_CHUNK_HEADER = 7;
+    private static final int RMS_CHUNK_PAYLOAD = 4096; // чётный размер (2048 пар run/val)
+
+    public static int lastLoadedChunkSize = 16;
+    public static String lastError = null;
+
+    private static boolean isSafeAsciiKey(String s) {
+        int len = s.length();
+        if (len == 0 || len > 28) return false;
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                      || (c >= '0' && c <= '9') || c == '_' || c == '-';
+            if (!ok) return false;
         }
-        return list;
+        return true;
     }
 
-    public static void saveWorld(String name, byte[] blocks) {
-        String rsName = "w_" + name;
-        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            baos.write(0xFE);
-            baos.write((W >> 8) & 0xFF);
-            baos.write(W & 0xFF);
+    public static String getStoreKey(String name) {
+        if (name == null) return "default";
+        if (isSafeAsciiKey(name)) return name;
+        int h = 0x811c9dc5;
+        for (int i = 0; i < name.length(); i++) {
+            h ^= name.charAt(i);
+            h *= 0x01000193;
+        }
+        int u = h & 0x7FFFFFFF;
+        String digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        if (u == 0) return "x_0";
+        String out = "";
+        while (u > 0) {
+            int d = u % 36;
+            out = digits.substring(d, d + 1) + out;
+            u /= 36;
+        }
+        return "x_" + out;
+    }
 
-            int i = 0;
-            while (i < blocks.length) {
-                byte val = blocks[i];
-                int run = 1;
-                while (i + run < blocks.length && blocks[i + run] == val && run < 255) run++;
-                baos.write(run);
-                baos.write(val & 0xFF);
-                i += run;
+    private static boolean storeExists(String rsName) {
+        try {
+            String[] stores = RecordStore.listRecordStores();
+            if (stores == null) return false;
+            for (int i = 0; i < stores.length; i++) {
+                if (rsName.equals(stores[i])) return true;
             }
-            byte[] packed = baos.toByteArray();
-            RecordStore rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(packed, 0, packed.length);
-            rs.closeRecordStore();
-        } catch (Exception e) {}
+        } catch (Throwable t) {}
+        return false;
     }
 
-    public static void deleteWorld(String name) {
-        try { RecordStore.deleteRecordStore("w_" + name); } catch (Exception e) {}
+    public static String resolveStoreName(String prefix, String name) {
+        String key = getStoreKey(name);
+        if (key.equals(name)) return prefix + key;
+        if (storeExists(prefix + key)) return prefix + key;
+        if (storeExists(prefix + name)) return prefix + name;
+        return prefix + key;
     }
 
-    public static byte[] loadWorld(String name) {
+    private static byte[] encodeDisplayName(String name) {
+        int len = name.length();
+        byte[] out = new byte[3 + len * 2];
+        out[0] = (byte) 0xFA;
+        out[1] = (byte) ((len >> 8) & 0xFF);
+        out[2] = (byte) (len & 0xFF);
+        for (int i = 0; i < len; i++) {
+            int ch = name.charAt(i);
+            out[3 + i * 2] = (byte) ((ch >> 8) & 0xFF);
+            out[3 + i * 2 + 1] = (byte) (ch & 0xFF);
+        }
+        return out;
+    }
+
+    private static String decodeDisplayName(byte[] data) {
+        if (data == null || data.length < 3 || (data[0] & 0xFF) != 0xFA) return null;
+        int len = ((data[1] & 0xFF) << 8) | (data[2] & 0xFF);
+        if (len <= 0 || 3 + len * 2 > data.length) return null;
+        String out = "";
+        for (int i = 0; i < len; i++) {
+            int ch = ((data[3 + i * 2] & 0xFF) << 8) | (data[3 + i * 2 + 1] & 0xFF);
+            out = out + String.valueOf((char) ch);
+        }
+        return out;
+    }
+
+    private static void safeClose(RecordStore rs) {
+        if (rs != null) {
+            try { rs.closeRecordStore(); } catch (Throwable t) {}
+        }
+    }
+
+    private static void safeDestroy(RecordEnumeration re) {
+        if (re != null) {
+            try { re.destroy(); } catch (Throwable t) {}
+        }
+    }
+
+    private static int[] getSortedRecordIds(RecordStore rs) {
+        RecordEnumeration re = null;
         try {
-            RecordStore rs = RecordStore.openRecordStore("w_" + name, false);
-            byte[] packed = rs.getRecord(1);
-            rs.closeRecordStore();
-            if (packed == null || packed.length < 4) return null;
-
-            if ((packed[0] & 0xFF) == 0xFE) {
-                int savedSize = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
-                if (savedSize < 8 || savedSize > 256) savedSize = 16;
-                setSize(savedSize);
-                byte[] blocks = new byte[W * H * D];
-                int pos = 0;
-                for (int p = 3; p + 1 < packed.length && pos < blocks.length; p += 2) {
-                    int run = packed[p] & 0xFF;
-                    byte val = packed[p + 1];
-                    for (int k = 0; k < run && pos < blocks.length; k++) blocks[pos++] = val;
+            int count = rs.getNumRecords();
+            if (count <= 0) return new int[0];
+            int[] ids = new int[count];
+            int n = 0;
+            re = rs.enumerateRecords(null, null, false);
+            while (re.hasNextElement()) {
+                int id = re.nextRecordId();
+                if (n >= ids.length) {
+                    int[] bigger = new int[ids.length + 8];
+                    System.arraycopy(ids, 0, bigger, 0, n);
+                    ids = bigger;
                 }
+                ids[n++] = id;
+            }
+            if (n != ids.length) {
+                int[] trimmed = new int[n];
+                System.arraycopy(ids, 0, trimmed, 0, n);
+                ids = trimmed;
+            }
+            for (int i = 1; i < n; i++) {
+                int v = ids[i];
+                int j = i - 1;
+                while (j >= 0 && ids[j] > v) {
+                    ids[j + 1] = ids[j];
+                    j--;
+                }
+                ids[j + 1] = v;
+            }
+            return ids;
+        } catch (Throwable t) {
+            return new int[0];
+        } finally {
+            safeDestroy(re);
+        }
+    }
+
+    private static void writeChunkHeader(byte[] buf, int chunkIdx, int totalChunks, int size) {
+        buf[0] = (byte) RMS_CHUNK_MAGIC;
+        buf[1] = (byte) ((chunkIdx >> 8) & 0xFF);
+        buf[2] = (byte) (chunkIdx & 0xFF);
+        buf[3] = (byte) ((totalChunks >> 8) & 0xFF);
+        buf[4] = (byte) (totalChunks & 0xFF);
+        buf[5] = (byte) ((size >> 8) & 0xFF);
+        buf[6] = (byte) (size & 0xFF);
+    }
+
+    private static int inferBlockSize(byte[] blocks) {
+        if (blocks == null || blocks.length < H) return W;
+        if (W >= 8 && W <= 256 && W * H * W == blocks.length) return W;
+        int sq = blocks.length / H;
+        if (sq * H != blocks.length) return W;
+        int s = (int) Math.sqrt(sq);
+        if (s * s == sq && s >= 8 && s <= 256) return s;
+        if ((s + 1) * (s + 1) == sq && s + 1 >= 8 && s + 1 <= 256) return s + 1;
+        return W;
+    }
+
+    public static boolean saveSingleRecord(String rsName, byte[] data) {
+        if (rsName == null || data == null) return false;
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore(rsName, true);
+            int[] oldIds = getSortedRecordIds(rs);
+            if (oldIds.length > 0) {
+                rs.setRecord(oldIds[0], data, 0, data.length);
+                for (int i = 1; i < oldIds.length; i++) {
+                    try { rs.deleteRecord(oldIds[i]); } catch (Throwable t) {}
+                }
+            } else {
+                rs.addRecord(data, 0, data.length);
+            }
+            return true;
+        } catch (Throwable t) {
+            lastError = "RMS: " + t.toString();
+            return false;
+        } finally {
+            safeClose(rs);
+        }
+    }
+
+    public static byte[] loadLatestRecord(String rsName) {
+        if (rsName == null) return null;
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore(rsName, false);
+            int[] ids = getSortedRecordIds(rs);
+            for (int i = ids.length - 1; i >= 0; i--) {
+                byte[] rec = rs.getRecord(ids[i]);
+                if (rec != null && rec.length > 0) return rec;
+            }
+            return null;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            safeClose(rs);
+        }
+    }
+
+    public static boolean saveChunkedBlocks(String prefix, String worldName, byte[] blocks, int size) {
+        if (worldName == null || blocks == null || blocks.length == 0) return false;
+        if (size < 8 || size > 256 || size * H * size != blocks.length) {
+            size = inferBlockSize(blocks);
+        }
+        String rsName = resolveStoreName(prefix, worldName);
+        String key = getStoreKey(worldName);
+        RecordStore rs = null;
+        boolean hadRecords = true;
+        boolean wroteAny = false;
+        try {
+            int pairCount = 0;
+            int idx = 0;
+            while (idx < blocks.length) {
+                byte val = blocks[idx];
+                int run = 1;
+                while (idx + run < blocks.length && blocks[idx + run] == val && run < 255) run++;
+                pairCount++;
+                idx += run;
+            }
+            int totalBytes = pairCount * 2;
+            int totalChunks = (totalBytes + RMS_CHUNK_PAYLOAD - 1) / RMS_CHUNK_PAYLOAD;
+            if (totalChunks < 1) totalChunks = 1;
+
+            rs = RecordStore.openRecordStore(rsName, true);
+            int[] oldIds = getSortedRecordIds(rs);
+            hadRecords = (oldIds.length > 0);
+            int oldIdx = 0;
+
+            byte[] buf = new byte[RMS_CHUNK_HEADER + RMS_CHUNK_PAYLOAD];
+            int pos = RMS_CHUNK_HEADER;
+            int chunkIdx = 0;
+            idx = 0;
+            while (idx < blocks.length) {
+                byte val = blocks[idx];
+                int run = 1;
+                while (idx + run < blocks.length && blocks[idx + run] == val && run < 255) run++;
+                if (pos + 2 > buf.length) {
+                    writeChunkHeader(buf, chunkIdx, totalChunks, size);
+                    if (oldIdx < oldIds.length) {
+                        rs.setRecord(oldIds[oldIdx++], buf, 0, pos);
+                    } else {
+                        rs.addRecord(buf, 0, pos);
+                    }
+                    wroteAny = true;
+                    chunkIdx++;
+                    pos = RMS_CHUNK_HEADER;
+                }
+                buf[pos++] = (byte) (run & 0xFF);
+                buf[pos++] = val;
+                idx += run;
+            }
+            if (pos > RMS_CHUNK_HEADER || chunkIdx == 0) {
+                writeChunkHeader(buf, chunkIdx, totalChunks, size);
+                if (oldIdx < oldIds.length) {
+                    rs.setRecord(oldIds[oldIdx++], buf, 0, pos);
+                } else {
+                    rs.addRecord(buf, 0, pos);
+                }
+                wroteAny = true;
+            }
+            while (oldIdx < oldIds.length) {
+                try { rs.deleteRecord(oldIds[oldIdx++]); } catch (Throwable t) {}
+            }
+            if ("w_".equals(prefix) && !key.equals(worldName) && rsName.equals("w_" + key)) {
+                saveSingleRecord("m_" + key, encodeDisplayName(worldName));
+            }
+            return true;
+        } catch (Throwable t) {
+            lastError = (MenuUI.langEn ? "Save: " : "Сохранение: ") + t.toString();
+            safeClose(rs);
+            rs = null;
+            if (!hadRecords && !wroteAny) {
+                try { RecordStore.deleteRecordStore(rsName); } catch (Throwable ig) {}
+            }
+            return false;
+        } finally {
+            safeClose(rs);
+        }
+    }
+
+    public static byte[] loadChunkedBlocks(String prefix, String worldName, int legacyMagic,
+                                           boolean allowRawFallback, int expectedSize) {
+        if (worldName == null) return null;
+        String rsName = resolveStoreName(prefix, worldName);
+        RecordStore rs = null;
+        try {
+            rs = RecordStore.openRecordStore(rsName, false);
+            int[] ids = getSortedRecordIds(rs);
+            if (ids.length == 0) return null;
+
+            int totalChunks = 0;
+            int savedSize = 0;
+            for (int i = ids.length - 1; i >= 0; i--) {
+                byte[] rec = rs.getRecord(ids[i]);
+                if (rec != null && rec.length >= RMS_CHUNK_HEADER && (rec[0] & 0xFF) == RMS_CHUNK_MAGIC) {
+                    int tc = ((rec[3] & 0xFF) << 8) | (rec[4] & 0xFF);
+                    int sz = ((rec[5] & 0xFF) << 8) | (rec[6] & 0xFF);
+                    if (tc >= 1 && tc <= 4096 && sz >= 8 && sz <= 256) {
+                        totalChunks = tc;
+                        savedSize = sz;
+                        break;
+                    }
+                }
+            }
+
+            if (totalChunks > 0) {
+                if (expectedSize > 0 && savedSize != expectedSize) return null;
+                int[] chunkIds = new int[totalChunks];
+                for (int i = 0; i < ids.length; i++) {
+                    byte[] rec = rs.getRecord(ids[i]);
+                    if (rec != null && rec.length >= RMS_CHUNK_HEADER && (rec[0] & 0xFF) == RMS_CHUNK_MAGIC) {
+                        int cIdx = ((rec[1] & 0xFF) << 8) | (rec[2] & 0xFF);
+                        int tc = ((rec[3] & 0xFF) << 8) | (rec[4] & 0xFF);
+                        int sz = ((rec[5] & 0xFF) << 8) | (rec[6] & 0xFF);
+                        if (tc == totalChunks && sz == savedSize && cIdx >= 0 && cIdx < totalChunks) {
+                            chunkIds[cIdx] = ids[i];
+                        }
+                    }
+                }
+                for (int c = 0; c < totalChunks; c++) {
+                    if (chunkIds[c] == 0) return null;
+                }
+                byte[] blocks = new byte[savedSize * H * savedSize];
+                int pos = 0;
+                for (int c = 0; c < totalChunks; c++) {
+                    byte[] rec = rs.getRecord(chunkIds[c]);
+                    if (rec == null || rec.length < RMS_CHUNK_HEADER) return null;
+                    for (int p = RMS_CHUNK_HEADER; p + 1 < rec.length && pos < blocks.length; p += 2) {
+                        int run = rec[p] & 0xFF;
+                        byte val = rec[p + 1];
+                        for (int k = 0; k < run && pos < blocks.length; k++) blocks[pos++] = val;
+                    }
+                }
+                lastLoadedChunkSize = savedSize;
                 return blocks;
             }
 
-            int savedSize = ((packed[0] & 0xFF) << 8) | (packed[1] & 0xFF);
-            if (savedSize < 8 || savedSize > 256) savedSize = 16;
-            setSize(savedSize);
-            byte[] blocks = new byte[packed.length - 2];
-            System.arraycopy(packed, 2, blocks, 0, blocks.length);
-            return blocks;
-        } catch (Exception e) {
+            for (int i = ids.length - 1; i >= 0; i--) {
+                byte[] packed = rs.getRecord(ids[i]);
+                if (packed == null || packed.length < 4) continue;
+                int b0 = packed[0] & 0xFF;
+                if (b0 == legacyMagic) {
+                    int sz = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
+                    if (sz < 8 || sz > 256) {
+                        if (expectedSize > 0) continue;
+                        sz = 16;
+                    }
+                    if (expectedSize > 0 && sz != expectedSize) return null;
+                    byte[] blocks = new byte[sz * H * sz];
+                    int pos = 0;
+                    for (int p = 3; p + 1 < packed.length && pos < blocks.length; p += 2) {
+                        int run = packed[p] & 0xFF;
+                        byte val = packed[p + 1];
+                        for (int k = 0; k < run && pos < blocks.length; k++) blocks[pos++] = val;
+                    }
+                    lastLoadedChunkSize = sz;
+                    return blocks;
+                }
+                if (allowRawFallback) {
+                    int sz = ((packed[0] & 0xFF) << 8) | (packed[1] & 0xFF);
+                    if (sz < 8 || sz > 256) sz = 16;
+                    if (expectedSize > 0 && sz != expectedSize) return null;
+                    byte[] blocks = new byte[packed.length - 2];
+                    System.arraycopy(packed, 2, blocks, 0, blocks.length);
+                    lastLoadedChunkSize = sz;
+                    return blocks;
+                }
+            }
             return null;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            safeClose(rs);
         }
     }
 
-    public static void savePlayerData(String name, int[] invItem, int[] invCount, int[] armorItem,
-                                      int selectedSlot, boolean keepInventory, int maxEntities) {
-        if (name == null || invItem == null || invCount == null || armorItem == null) return;
-        String rsName = "p_" + name;
-        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
+    public static Vector listWorlds() {
+        Vector list = new Vector();
         try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            baos.write(0xFB);
-            baos.write(1);
-            baos.write(selectedSlot & 0xFF);
-            baos.write(keepInventory ? 1 : 0);
-            baos.write((maxEntities >> 8) & 0xFF);
-            baos.write(maxEntities & 0xFF);
-            for (int i = 0; i < 30; i++) {
-                int id = invItem[i];
-                int cnt = invCount[i];
-                if (id < 0 || cnt <= 0) { id = 0; cnt = 0; }
-                baos.write((id >> 8) & 0xFF);
-                baos.write(id & 0xFF);
-                baos.write(cnt & 0xFF);
+            String[] stores = RecordStore.listRecordStores();
+            if (stores != null) {
+                for (int i = 0; i < stores.length; i++) {
+                    String s = stores[i];
+                    if (s != null && s.startsWith("w_")) {
+                        String suffix = s.substring(2);
+                        String display = suffix;
+                        if (suffix.startsWith("x_")) {
+                            String metaName = decodeDisplayName(loadLatestRecord("m_" + suffix));
+                            if (metaName != null && metaName.length() > 0) display = metaName;
+                        }
+                        list.addElement(display);
+                    }
+                }
             }
-            for (int i = 0; i < 4; i++) {
-                int aid = armorItem[i];
-                if (aid < 0) aid = 0;
-                baos.write((aid >> 8) & 0xFF);
-                baos.write(aid & 0xFF);
-            }
-            byte[] packed = baos.toByteArray();
-            RecordStore rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(packed, 0, packed.length);
-            rs.closeRecordStore();
-        } catch (Exception e) {}
+        } catch (Throwable t) {}
+        return list;
+    }
+
+    public static boolean saveWorld(String name, byte[] blocks) {
+        return saveWorld(name, blocks, inferBlockSize(blocks));
+    }
+
+    public static boolean saveWorld(String name, byte[] blocks, int size) {
+        lastError = null;
+        return saveChunkedBlocks("w_", name, blocks, size);
+    }
+
+    public static void deleteWorld(String name) {
+        String key = getStoreKey(name);
+        try { RecordStore.deleteRecordStore("w_" + key); } catch (Throwable t) {}
+        try { RecordStore.deleteRecordStore("m_" + key); } catch (Throwable t) {}
+        if (!key.equals(name)) {
+            try { RecordStore.deleteRecordStore("w_" + name); } catch (Throwable t) {}
+        }
+    }
+
+    public static byte[] loadWorld(String name) {
+        byte[] blocks = loadChunkedBlocks("w_", name, 0xFE, true, 0);
+        if (blocks != null) setSize(lastLoadedChunkSize);
+        return blocks;
+    }
+
+    public static boolean savePlayerData(String name, int[] invItem, int[] invCount, int[] armorItem,
+                                         int selectedSlot, boolean keepInventory, int maxEntities) {
+        if (name == null || invItem == null || invCount == null || armorItem == null) return false;
+        String rsName = resolveStoreName("p_", name);
+        byte[] packed = new byte[104];
+        packed[0] = (byte) 0xFB;
+        packed[1] = 1;
+        packed[2] = (byte) (selectedSlot & 0xFF);
+        packed[3] = (byte) (keepInventory ? 1 : 0);
+        packed[4] = (byte) ((maxEntities >> 8) & 0xFF);
+        packed[5] = (byte) (maxEntities & 0xFF);
+        int pos = 6;
+        for (int i = 0; i < 30; i++) {
+            int id = invItem[i];
+            int cnt = invCount[i];
+            if (id < 0 || cnt <= 0) { id = 0; cnt = 0; }
+            packed[pos++] = (byte) ((id >> 8) & 0xFF);
+            packed[pos++] = (byte) (id & 0xFF);
+            packed[pos++] = (byte) (cnt & 0xFF);
+        }
+        for (int i = 0; i < 4; i++) {
+            int aid = armorItem[i];
+            if (aid < 0) aid = 0;
+            packed[pos++] = (byte) ((aid >> 8) & 0xFF);
+            packed[pos++] = (byte) (aid & 0xFF);
+        }
+        return saveSingleRecord(rsName, packed);
     }
 
     public static int[] loadPlayerData(String name, int[] invItem, int[] invCount, int[] armorItem) {
         if (name == null || invItem == null || invCount == null || armorItem == null) return null;
         try {
-            RecordStore rs = RecordStore.openRecordStore("p_" + name, false);
-            byte[] packed = rs.getRecord(1);
-            rs.closeRecordStore();
+            byte[] packed = loadLatestRecord(resolveStoreName("p_", name));
             if (packed == null || packed.length < 104) return null;
             if ((packed[0] & 0xFF) != 0xFB || (packed[1] & 0xFF) != 1) return null;
             int selectedSlot = packed[2] & 0xFF;
@@ -621,13 +962,17 @@ public class WorldGen {
                 armorItem[i] = aid > 0 ? aid : 0;
             }
             return new int[]{selectedSlot, keepInv, maxEnt};
-        } catch (Exception e) {
+        } catch (Throwable t) {
             return null;
         }
     }
 
     public static void deletePlayerData(String name) {
         if (name == null) return;
-        try { RecordStore.deleteRecordStore("p_" + name); } catch (Exception e) {}
+        String key = getStoreKey(name);
+        try { RecordStore.deleteRecordStore("p_" + key); } catch (Throwable t) {}
+        if (!key.equals(name)) {
+            try { RecordStore.deleteRecordStore("p_" + name); } catch (Throwable t) {}
+        }
     }
 }

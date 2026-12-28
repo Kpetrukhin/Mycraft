@@ -1,7 +1,6 @@
 import javax.microedition.rms.RecordStore;
 import java.util.Random;
 import java.util.Hashtable;
-import java.io.ByteArrayOutputStream;
 
 public class NetherGen {
     public static int fortressChestX = -1, fortressChestY = -1, fortressChestZ = -1;
@@ -286,63 +285,47 @@ public class NetherGen {
         }
     }
 
-    public static void saveNether(String worldName, byte[] blocks) {
-        if (blocks == null) return;
-        String rsName = "n_" + worldName;
-        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            baos.write(0xFE);
-            baos.write((WorldGen.W >> 8) & 0xFF);
-            baos.write(WorldGen.W & 0xFF);
+    public static boolean saveNether(String worldName, byte[] blocks) {
+        return saveNether(worldName, blocks, WorldGen.W);
+    }
 
-            int i = 0;
-            while (i < blocks.length) {
-                byte val = blocks[i];
-                int run = 1;
-                while (i + run < blocks.length && blocks[i + run] == val && run < 255) run++;
-                baos.write(run);
-                baos.write(val & 0xFF);
-                i += run;
-            }
-            byte[] packed = baos.toByteArray();
-            RecordStore rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(packed, 0, packed.length);
-            rs.closeRecordStore();
-        } catch (Exception e) {}
+    public static boolean saveNether(String worldName, byte[] blocks, int size) {
+        if (blocks == null) return true;
+        return WorldGen.saveChunkedBlocks("n_", worldName, blocks, size);
     }
 
     public static void deleteNether(String worldName) {
-        try { RecordStore.deleteRecordStore("n_" + worldName); } catch (Exception e) {}
-        try { RecordStore.deleteRecordStore("nc_" + worldName); } catch (Exception e) {}
+        if (worldName == null) return;
+        String key = WorldGen.getStoreKey(worldName);
+        try { RecordStore.deleteRecordStore("n_" + key); } catch (Throwable t) {}
+        try { RecordStore.deleteRecordStore("nc_" + key); } catch (Throwable t) {}
+        if (!key.equals(worldName)) {
+            try { RecordStore.deleteRecordStore("n_" + worldName); } catch (Throwable t) {}
+            try { RecordStore.deleteRecordStore("nc_" + worldName); } catch (Throwable t) {}
+        }
     }
 
-    public static void saveFortressChest(String worldName, int cx, int cy, int cz, int[][] data) {
-        if (cx < 0 || cy < 0 || cz < 0 || data == null) return;
-        String rsName = "nc_" + worldName;
-        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            baos.write(0xFC);
-            baos.write((cx >> 8) & 0xFF); baos.write(cx & 0xFF);
-            baos.write((cy >> 8) & 0xFF); baos.write(cy & 0xFF);
-            baos.write((cz >> 8) & 0xFF); baos.write(cz & 0xFF);
-            for (int i = 0; i < 35; i++) {
-                baos.write(data[0][i] & 0xFF);
-                baos.write(data[1][i] & 0xFF);
-            }
-            byte[] packed = baos.toByteArray();
-            RecordStore rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(packed, 0, packed.length);
-            rs.closeRecordStore();
-        } catch (Exception e) {}
+    public static boolean saveFortressChest(String worldName, int cx, int cy, int cz, int[][] data) {
+        if (worldName == null || cx < 0 || cy < 0 || cz < 0 || data == null) return false;
+        byte[] packed = new byte[77];
+        packed[0] = (byte) 0xFC;
+        packed[1] = (byte) ((cx >> 8) & 0xFF);
+        packed[2] = (byte) (cx & 0xFF);
+        packed[3] = (byte) ((cy >> 8) & 0xFF);
+        packed[4] = (byte) (cy & 0xFF);
+        packed[5] = (byte) ((cz >> 8) & 0xFF);
+        packed[6] = (byte) (cz & 0xFF);
+        int pos = 7;
+        for (int i = 0; i < 35; i++) {
+            packed[pos++] = (byte) (data[0][i] & 0xFF);
+            packed[pos++] = (byte) (data[1][i] & 0xFF);
+        }
+        return WorldGen.saveSingleRecord(WorldGen.resolveStoreName("nc_", worldName), packed);
     }
 
     public static int[] loadFortressChest(String worldName, Hashtable targetChests) {
         try {
-            RecordStore rs = RecordStore.openRecordStore("nc_" + worldName, false);
-            byte[] packed = rs.getRecord(1);
-            rs.closeRecordStore();
+            byte[] packed = WorldGen.loadLatestRecord(WorldGen.resolveStoreName("nc_", worldName));
             if (packed == null || packed.length < 77 || (packed[0] & 0xFF) != 0xFC) return null;
             int cx = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
             int cy = ((packed[3] & 0xFF) << 8) | (packed[4] & 0xFF);
@@ -355,33 +338,12 @@ public class NetherGen {
             }
             targetChests.put(cx + "," + cy + "," + cz, data);
             return new int[]{cx, cy, cz};
-        } catch (Exception e) {
+        } catch (Throwable t) {
             return null;
         }
     }
 
     public static byte[] loadNether(String worldName) {
-        try {
-            RecordStore rs = RecordStore.openRecordStore("n_" + worldName, false);
-            byte[] packed = rs.getRecord(1);
-            rs.closeRecordStore();
-            if (packed == null || packed.length < 4) return null;
-
-            if ((packed[0] & 0xFF) == 0xFE) {
-                int savedSize = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
-                if (savedSize != WorldGen.W) return null;
-                byte[] blocks = new byte[WorldGen.W * WorldGen.H * WorldGen.D];
-                int pos = 0;
-                for (int p = 3; p + 1 < packed.length && pos < blocks.length; p += 2) {
-                    int run = packed[p] & 0xFF;
-                    byte val = packed[p + 1];
-                    for (int k = 0; k < run && pos < blocks.length; k++) blocks[pos++] = val;
-                }
-                return blocks;
-            }
-            return null;
-        } catch (Exception e) {
-            return null;
-        }
+        return WorldGen.loadChunkedBlocks("n_", worldName, 0xFE, false, WorldGen.W);
     }
 }

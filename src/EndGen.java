@@ -1,6 +1,5 @@
 import javax.microedition.rms.RecordStore;
 import java.util.Random;
-import java.io.ByteArrayOutputStream;
 
 public class EndGen {
     public static final int DEFAULT_MIN_SIZE = 40;
@@ -27,10 +26,9 @@ public class EndGen {
 
     public static byte[] generate(int size) {
         size = getEndSize(size);
-        WorldGen.setSize(size);
-        int W = WorldGen.W;
+        int W = size;
         int H = WorldGen.H;
-        int D = WorldGen.D;
+        int D = size;
 
         byte[] blocks = new byte[W * H * D];
         Random rnd = new Random(System.currentTimeMillis() ^ 0x3E7D5A1CL);
@@ -237,59 +235,23 @@ public class EndGen {
         }
     }
 
-    public static void saveEnd(String worldName, byte[] blocks, int size) {
-        if (blocks == null) return;
-        String rsName = "e_" + worldName;
-        try { RecordStore.deleteRecordStore(rsName); } catch (Exception e) {}
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            baos.write(0xFD);
-            baos.write((size >> 8) & 0xFF);
-            baos.write(size & 0xFF);
-
-            int i = 0;
-            while (i < blocks.length) {
-                byte val = blocks[i];
-                int run = 1;
-                while (i + run < blocks.length && blocks[i + run] == val && run < 255) run++;
-                baos.write(run);
-                baos.write(val & 0xFF);
-                i += run;
-            }
-            byte[] packed = baos.toByteArray();
-            RecordStore rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(packed, 0, packed.length);
-            rs.closeRecordStore();
-        } catch (Exception e) {}
+    public static boolean saveEnd(String worldName, byte[] blocks, int size) {
+        if (blocks == null) return true;
+        return WorldGen.saveChunkedBlocks("e_", worldName, blocks, size);
     }
 
     public static void deleteEnd(String worldName) {
-        try { RecordStore.deleteRecordStore("e_" + worldName); } catch (Exception e) {}
+        if (worldName == null) return;
+        String key = WorldGen.getStoreKey(worldName);
+        try { RecordStore.deleteRecordStore("e_" + key); } catch (Throwable t) {}
+        if (!key.equals(worldName)) {
+            try { RecordStore.deleteRecordStore("e_" + worldName); } catch (Throwable t) {}
+        }
     }
 
     public static byte[] loadEnd(String worldName) {
-        try {
-            RecordStore rs = RecordStore.openRecordStore("e_" + worldName, false);
-            byte[] packed = rs.getRecord(1);
-            rs.closeRecordStore();
-            if (packed == null || packed.length < 4) return null;
-
-            if ((packed[0] & 0xFF) == 0xFD) {
-                int savedSize = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
-                if (savedSize < 8 || savedSize > 256) return null;
-                lastLoadedSize = savedSize;
-                byte[] blocks = new byte[savedSize * WorldGen.H * savedSize];
-                int pos = 0;
-                for (int p = 3; p + 1 < packed.length && pos < blocks.length; p += 2) {
-                    int run = packed[p] & 0xFF;
-                    byte val = packed[p + 1];
-                    for (int k = 0; k < run && pos < blocks.length; k++) blocks[pos++] = val;
-                }
-                return blocks;
-            }
-            return null;
-        } catch (Exception e) {
-            return null;
-        }
+        byte[] blocks = WorldGen.loadChunkedBlocks("e_", worldName, 0xFD, false, 0);
+        if (blocks != null) lastLoadedSize = WorldGen.lastLoadedChunkSize;
+        return blocks;
     }
 }

@@ -17,12 +17,16 @@ public class WaterSystem {
 
     public int getLevel(int x, int y, int z) {
         if (liqLvl == null || x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return 0;
-        return liqLvl[(y * WorldGen.D + z) * WorldGen.W + x] & 0xFF;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        if (idx < 0 || idx >= liqLvl.length) return 0;
+        return liqLvl[idx] & 0xFF;
     }
 
     public void setLevel(int x, int y, int z, int lvl) {
         if (liqLvl == null || x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
-        liqLvl[(y * WorldGen.D + z) * WorldGen.W + x] = (byte) lvl;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        if (idx < 0 || idx >= liqLvl.length) return;
+        liqLvl[idx] = (byte) lvl;
     }
 
     // Вызывается при любом изменении блока — ставит в очередь саму клетку и её соседей
@@ -38,8 +42,9 @@ public class WaterSystem {
     }
 
     private void enqueue(int x, int y, int z) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
+        if (inQueue == null || x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
         int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        if (idx < 0 || idx >= inQueue.length) return;
         if (inQueue[idx]) return;
         int nextTail = tail + 1;
         if (nextTail >= queue.length) nextTail = 0;
@@ -54,13 +59,17 @@ public class WaterSystem {
     }
 
     private byte getBlk(byte[] blocks, int x, int y, int z) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return 29;
-        return blocks[(y * WorldGen.D + z) * WorldGen.W + x];
+        if (blocks == null || x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return 29;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        if (idx < 0 || idx >= blocks.length) return 29;
+        return blocks[idx];
     }
 
     private void setBlk(byte[] blocks, int x, int y, int z, byte id) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
-        blocks[(y * WorldGen.D + z) * WorldGen.W + x] = id;
+        if (blocks == null || x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return;
+        int idx = (y * WorldGen.D + z) * WorldGen.W + x;
+        if (idx < 0 || idx >= blocks.length) return;
+        blocks[idx] = id;
     }
     private boolean isDownwardFlow(byte[] blocks, int x, int y, int z, byte b) {
         byte below = getBlk(blocks, x, y - 1, z);
@@ -86,7 +95,7 @@ public class WaterSystem {
     }
 
     public void tick(byte[] blocks, boolean moveLava) {
-        if (liqLvl == null || head == tail) return;
+        if (liqLvl == null || blocks == null || inQueue == null || head == tail) return;
         int qLen = queue.length;
         int count = (tail - head + qLen) % qLen;
         int W = WorldGen.W;
@@ -97,6 +106,7 @@ public class WaterSystem {
             int idx = queue[head];
             head++;
             if (head >= qLen) head = 0;
+            if (idx < 0 || idx >= inQueue.length) continue;
             inQueue[idx] = false;
 
             int y = idx / strideY;

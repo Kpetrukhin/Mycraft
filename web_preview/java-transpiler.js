@@ -903,6 +903,7 @@
               return (inAsync ? 'await ' : '') + 'Thread.sleep(' + argsJS.join(', ') + ')';
             }
             if (node.callee.obj.kind === 'id' && node.callee.obj.name === 'String' && mName === 'valueOf' && argsJS.length === 1) {
+              if (inferType(node.args[0]) === 'char') return 'String.fromCharCode(' + argsJS[0] + ')';
               return 'J.strVal(' + argsJS[0] + ')';
             }
             // String methods

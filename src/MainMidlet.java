@@ -6,6 +6,7 @@ public class MainMidlet extends MIDlet implements CommandListener {
     private TextBox activeBox;
     private Command cmdOk = new Command("OK", Command.OK, 1);
     private Command cmdCancel = new Command("Отмена", Command.CANCEL, 2);
+    private boolean cmdCancelEn = false;
     private int inputTarget = 0;
 
     public void startApp() {
@@ -18,6 +19,10 @@ public class MainMidlet extends MIDlet implements CommandListener {
 
     public void openInput(String title, String initial, int maxLen, boolean numeric, int target) {
         this.inputTarget = target;
+        if (cmdCancelEn != MenuUI.langEn) {
+            cmdCancelEn = MenuUI.langEn;
+            cmdCancel = new Command(cmdCancelEn ? "Cancel" : "Отмена", Command.CANCEL, 2);
+        }
         int mode = numeric ? TextField.NUMERIC : TextField.ANY;
         activeBox = new TextBox(title, initial, maxLen, mode);
         activeBox.addCommand(cmdOk);
@@ -40,7 +45,7 @@ public class MainMidlet extends MIDlet implements CommandListener {
 
     public void destroyApp(boolean unconditional) {
         if (canvas != null) {
-            canvas.savePlayerState();
+            canvas.saveWorldState();
             canvas.running = false;
         }
         notifyDestroyed();
