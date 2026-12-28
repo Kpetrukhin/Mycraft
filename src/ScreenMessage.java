@@ -5,47 +5,47 @@ public class ScreenMessage {
     public static final long DURATION_MS = 2000L;
     private static final int MAX_MESSAGES = 3;
 
-    // Шаблоны и тексты экранных сообщений
-    public static String MSG_CHEATS_DISABLED = "Читы выключены в настройках!";
-    public static String MSG_USAGE_GM = "Исп: /gm <0|1|s|c>";
-    public static String MSG_MODE_SURVIVAL = "Режим: Выживание";
-    public static String MSG_MODE_CREATIVE = "Режим: Творческий";
-    public static String MSG_UNKNOWN_MODE = "Неизвестный режим: ";
-    public static String MSG_TIME_SET = "Время установлено: ";
-    public static String MSG_ERR_TIME = "Ошибка числа времени";
-    public static String MSG_USAGE_TIME = "Исп: /time set <0-24000>";
-    public static String MSG_USAGE_GIVE = "Исп: /give <блок> [кол-во]";
-    public static String MSG_UNKNOWN_BLOCK = "Неизвестный блок: ";
-    public static String MSG_GIVEN = "Выдано: ";
-    public static String MSG_USAGE_GAMERULE = "Исп: /gamerule <entitycount|keepinventory> <знач>";
-    public static String MSG_USAGE_ENTITYCOUNT = "Исп: /gamerule entitycount <2-256>";
-    public static String MSG_USAGE_KEEPINVENTORY = "Исп: /gamerule keepinventory <true|false>";
+    // Шаблоны и тексты экранных сообщений (инициализируются в applyLanguage)
+    public static String MSG_CHEATS_DISABLED;
+    public static String MSG_USAGE_GM;
+    public static String MSG_MODE_SURVIVAL;
+    public static String MSG_MODE_CREATIVE;
+    public static String MSG_UNKNOWN_MODE;
+    public static String MSG_TIME_SET;
+    public static String MSG_ERR_TIME;
+    public static String MSG_USAGE_TIME;
+    public static String MSG_USAGE_GIVE;
+    public static String MSG_UNKNOWN_BLOCK;
+    public static String MSG_GIVEN;
+    public static String MSG_USAGE_GAMERULE;
+    public static String MSG_USAGE_ENTITYCOUNT;
+    public static String MSG_USAGE_KEEPINVENTORY;
     public static String MSG_KEEPINVENTORY_SET = "keepinventory = ";
-    public static String MSG_ERR_RANGE_2_256 = "Значение: от 2 до 256!";
+    public static String MSG_ERR_RANGE_2_256;
     public static String MSG_ENTITYCOUNT_SET = "entitycount = ";
-    public static String MSG_ERR_NUM_2_256 = "Ошибка числа (2-256)";
-    public static String MSG_UNKNOWN_RULE = "Неизвестное правило: ";
-    public static String MSG_UNKNOWN_CMD = "Неизвестная команда: ";
-    public static String MSG_PLAYER_PREFIX = "<Игрок> ";
-    public static String MSG_ENTITY_LIMIT = "Лимит сущностей: ";
-    public static String MSG_ARROW_LIMIT = "Лимит стрел: ";
-    public static String MSG_NO_ARROWS = "Нет стрел!";
-    public static String MSG_SPAWNER_SET = "Спавнер обновлён";
-    public static String MSG_PORTAL_LIT = "Портал в Ад зажжён!";
-    public static String MSG_ENTER_NETHER = "Вы попали в Ад!";
-    public static String MSG_ENTER_END = "Вы попали в Энд!";
-    public static String MSG_ENTER_OVERWORLD = "Вы вернулись в обычный мир";
-    public static String MSG_USAGE_SUMMON = "Исп: /summon <моб> [кол-во]";
-    public static String MSG_UNKNOWN_MOB = "Неизвестный моб: ";
-    public static String MSG_SUMMONED = "Заспавнено: ";
-    public static String MSG_CRYSTAL_NEED_BASE = "Нужен обсидиан или бедрок!";
-    public static String MSG_DRAGON_DEFEATED = "Дракон Края повержен!";
-    public static String MSG_END_EYE_INSERTED = "Око Края вставлено";
-    public static String MSG_END_PORTAL_LIT = "Портал в Энд активирован!";
-    public static String MSG_END_FRAME_NOT_FOUND = "Рамка портала не найдена!";
+    public static String MSG_ERR_NUM_2_256;
+    public static String MSG_UNKNOWN_RULE;
+    public static String MSG_UNKNOWN_CMD;
+    public static String MSG_PLAYER_PREFIX;
+    public static String MSG_ENTITY_LIMIT;
+    public static String MSG_ARROW_LIMIT;
+    public static String MSG_NO_ARROWS;
+    public static String MSG_SPAWNER_SET;
+    public static String MSG_PORTAL_LIT;
+    public static String MSG_ENTER_NETHER;
+    public static String MSG_ENTER_END;
+    public static String MSG_ENTER_OVERWORLD;
+    public static String MSG_USAGE_SUMMON;
+    public static String MSG_UNKNOWN_MOB;
+    public static String MSG_SUMMONED;
+    public static String MSG_CRYSTAL_NEED_BASE;
+    public static String MSG_DRAGON_DEFEATED;
+    public static String MSG_END_EYE_INSERTED;
+    public static String MSG_END_PORTAL_LIT;
+    public static String MSG_END_FRAME_NOT_FOUND;
 
     public static void applyLanguage(boolean en) {
-        if (en) {
+        if (MenuUI.SINGLE_LANG ? MenuUI.DEFAULT_EN : en) {
             MSG_CHEATS_DISABLED = "Cheats are disabled in settings!";
             MSG_USAGE_GM = "Use: /gm <0|1|s|c>";
             MSG_MODE_SURVIVAL = "Mode: Survival";
@@ -177,7 +177,7 @@ public class ScreenMessage {
     }
 
     public static String summonedLimited(String mob, int amount, int limit) {
-        return mob + " x" + amount + (MenuUI.langEn ? " (limit " : " (лимит ") + limit + ")";
+        return mob + " x" + amount + (MenuUI.isEn() ? " (limit " : " (лимит ") + limit + ")";
     }
 
     public static void show(String text) {

@@ -755,7 +755,7 @@ public class WorldGen {
             }
             return true;
         } catch (Throwable t) {
-            lastError = (MenuUI.langEn ? "Save: " : "Сохранение: ") + t.toString();
+            lastError = (MenuUI.isEn() ? "Save: " : "Сохранение: ") + t.toString();
             safeClose(rs);
             rs = null;
             if (!hadRecords && !wroteAny) {

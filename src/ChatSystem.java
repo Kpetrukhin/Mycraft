@@ -105,8 +105,8 @@ public class ChatSystem {
             if (id == 0) {
                 try {
                     int numId = Integer.parseInt(bName);
-                    if ((numId >= 1 && numId < MenuUI.BLOCK_NAMES.length) ||
-                        (numId >= 101 && (numId - 101) < MenuUI.ITEM_NAMES.length)) {
+                    if ((numId >= 1 && numId < MenuUI.BLOCK_COUNT) ||
+                        (numId >= 101 && (numId - 101) < MenuUI.ITEM_COUNT)) {
                         id = numId;
                     }
                 } catch (Exception e) {}
