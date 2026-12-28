@@ -7,12 +7,10 @@
   'use strict';
 
   var JAVA_FILES = [
-    'EndGen.java',
     'GameCanvas.java',
     'MainMidlet.java',
     'MenuUI.java',
     'Mob.java',
-    'NetherGen.java',
     'Renderer3D.java',
     'WaterSystem.java',
     'WorldGen.java'

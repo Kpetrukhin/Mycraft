@@ -55,7 +55,7 @@ public class GameCanvas extends Canvas implements Runnable {
     private byte[] netherBlocks;
     private byte[] endBlocks;
     private int overworldSize = 16;
-    private int endSize = EndGen.DEFAULT_MIN_SIZE;
+    private int endSize = WorldGen.END_DEFAULT_MIN_SIZE;
     private boolean inNether = false;
     private boolean inEnd = false;
     private boolean endNeedsCrystalScan = false;
@@ -277,14 +277,14 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
             }
             if (netherBlocks != null) {
-                if (!NetherGen.saveNether(currentWorldName, netherBlocks, overworldSize)) {
+                if (!WorldGen.saveNether(currentWorldName, netherBlocks, overworldSize)) {
                     ok = false;
                     if (err == null) err = WorldGen.lastError;
                 }
                 if (netherChestX != -1) {
                     int[][] fcData = (int[][]) netherChests.get(netherChestX + "," + netherChestY + "," + netherChestZ);
                     if (fcData != null) {
-                        if (!NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData)) {
+                        if (!WorldGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, fcData)) {
                             ok = false;
                             if (err == null) err = WorldGen.lastError;
                         }
@@ -292,7 +292,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
             }
             if (endBlocks != null) {
-                if (!EndGen.saveEnd(currentWorldName, endBlocks, endSize)) {
+                if (!WorldGen.saveEnd(currentWorldName, endBlocks, endSize)) {
                     ok = false;
                     if (err == null) err = WorldGen.lastError;
                 }
@@ -1274,9 +1274,9 @@ public class GameCanvas extends Canvas implements Runnable {
                     lastDragonHealTime = nowMs;
                 }
 
-                float centerX = inEnd ? (EndGen.islandCenterX + 0.5f) : (W * 0.5f);
-                float centerZ = inEnd ? (EndGen.islandCenterZ + 0.5f) : (D * 0.5f);
-                float perchY = inEnd ? (EndGen.SURFACE_Y + 1.15f) : Math.max(4.0f, findGroundY((int) Math.floor(centerX), (int) Math.floor(centerZ)));
+                float centerX = inEnd ? (WorldGen.endIslandCenterX + 0.5f) : (W * 0.5f);
+                float centerZ = inEnd ? (WorldGen.endIslandCenterZ + 0.5f) : (D * 0.5f);
+                float perchY = inEnd ? (WorldGen.END_SURFACE_Y + 1.15f) : Math.max(4.0f, findGroundY((int) Math.floor(centerX), (int) Math.floor(centerZ)));
                 float orbitR = Math.min(11.0f, Math.max(6.0f, Math.min(W, D) * 0.25f));
                 float cruiseY = Math.min(WorldGen.H - 4.0f, perchY + 8.0f);
 
@@ -2291,18 +2291,18 @@ public class GameCanvas extends Canvas implements Runnable {
             WorldGen.setSize(overworldSize);
             boolean freshlyGenerated = false;
             if (netherBlocks == null) {
-                netherBlocks = NetherGen.generate(overworldSize, minX, minY, minZ, axisX, pw, ph);
+                netherBlocks = WorldGen.generateNether(overworldSize, minX, minY, minZ, axisX, pw, ph);
                 netherChests.clear();
-                if (NetherGen.fortressChestX != -1) {
-                    netherChestX = NetherGen.fortressChestX;
-                    netherChestY = NetherGen.fortressChestY;
-                    netherChestZ = NetherGen.fortressChestZ;
+                if (WorldGen.netherFortressChestX != -1) {
+                    netherChestX = WorldGen.netherFortressChestX;
+                    netherChestY = WorldGen.netherFortressChestY;
+                    netherChestZ = WorldGen.netherFortressChestZ;
                     String cKey = netherChestX + "," + netherChestY + "," + netherChestZ;
                     int[][] cData = new int[2][35];
                     cData[0][0] = 176; // Жемчуг Края (ender_pearl)
                     cData[1][0] = 16;  // 16 штук
                     netherChests.put(cKey, cData);
-                    NetherGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, cData);
+                    WorldGen.saveFortressChest(currentWorldName, netherChestX, netherChestY, netherChestZ, cData);
                 }
                 freshlyGenerated = true;
             }
@@ -2358,8 +2358,8 @@ public class GameCanvas extends Canvas implements Runnable {
             int mz = (int) Math.floor(pz + (float) Math.cos(ang) * dist);
             if (mx < 1 || mx >= W - 1 || mz < 1 || mz >= D - 1) continue;
 
-            int yStart = isNether ? 30 : Math.min(H - 4, EndGen.SURFACE_Y + 3);
-            int yEnd = isNether ? 8 : Math.max(2, EndGen.SURFACE_Y - 3);
+            int yStart = isNether ? 30 : Math.min(H - 4, WorldGen.END_SURFACE_Y + 3);
+            int yEnd = isNether ? 8 : Math.max(2, WorldGen.END_SURFACE_Y - 3);
             for (int y = yStart; y >= yEnd; y--) {
                 byte ground = getBlock(mx, y - 1, mz);
                 if (ground == 0 || ground == 18 || ground == 32 || ground == 44 || ground == 51 || ground == 69) continue;
@@ -2378,10 +2378,10 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private void spawnEndCrystalsFromTowers() {
-        for (int i = 0; i < EndGen.towerCount; i++) {
-            float cx = EndGen.towerX[i] + 0.5f;
-            float cy = EndGen.towerY[i] + 1.0f;
-            float cz = EndGen.towerZ[i] + 0.5f;
+        for (int i = 0; i < WorldGen.endTowerCount; i++) {
+            float cx = WorldGen.endTowerX[i] + 0.5f;
+            float cy = WorldGen.endTowerY[i] + 1.0f;
+            float cz = WorldGen.endTowerZ[i] + 0.5f;
             mobs.addElement(new Mob(Mob.TYPE_CRYSTAL, cx, cy, cz));
         }
     }
@@ -2405,9 +2405,9 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private void spawnEnderDragon() {
         if (findActiveDragon() != null) return;
-        float dx = EndGen.islandCenterX + 0.5f;
-        float dy = Math.min(WorldGen.H - 4.0f, EndGen.SURFACE_Y + 9.0f);
-        float dz = Math.max(3.0f, EndGen.islandCenterZ + 0.5f - 8.0f);
+        float dx = WorldGen.endIslandCenterX + 0.5f;
+        float dy = Math.min(WorldGen.H - 4.0f, WorldGen.END_SURFACE_Y + 9.0f);
+        float dz = Math.max(3.0f, WorldGen.endIslandCenterZ + 0.5f - 8.0f);
         Mob dragon = new Mob(Mob.TYPE_DRAGON, dx, dy, dz);
         dragon.dragonState = 0;
         dragon.dragonTimer = 240 + rnd.nextInt(100);
@@ -2418,16 +2418,16 @@ public class GameCanvas extends Canvas implements Runnable {
 
     private void setEndReturnPortalLit(boolean lit) {
         if (blocks == null || blocks.length < WorldGen.W * WorldGen.H * WorldGen.D) return;
-        int cx = EndGen.returnPortalX;
-        int cy = EndGen.returnPortalY;
-        int cz = EndGen.returnPortalZ;
+        int cx = WorldGen.endReturnPortalX;
+        int cy = WorldGen.endReturnPortalY;
+        int cz = WorldGen.endReturnPortalZ;
         if (cx <= 0 || cz <= 0 || cx >= WorldGen.W - 1 || cz >= WorldGen.D - 1) {
             cx = WorldGen.W / 2;
-            cy = EndGen.SURFACE_Y;
+            cy = WorldGen.END_SURFACE_Y;
             cz = WorldGen.D / 2;
-            EndGen.returnPortalX = cx;
-            EndGen.returnPortalY = cy;
-            EndGen.returnPortalZ = cz;
+            WorldGen.endReturnPortalX = cx;
+            WorldGen.endReturnPortalY = cy;
+            WorldGen.endReturnPortalZ = cz;
         }
         byte innerId = lit ? (byte) 69 : (byte) 0;
         portalUpdating = true;
@@ -2437,7 +2437,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
         portalUpdating = false;
-        EndGen.setReturnPortalLit(blocks, WorldGen.W, lit);
+        WorldGen.setEndReturnPortalLit(blocks, WorldGen.W, lit);
     }
 
     private void spawnInitialEndermen() {
@@ -2447,10 +2447,10 @@ public class GameCanvas extends Canvas implements Runnable {
         for (int attempt = 0; attempt < 32 && spawned < target; attempt++) {
             float ang = rnd.nextFloat() * 6.2832f;
             float dist = 5f + rnd.nextFloat() * 9f;
-            int mx = (int) Math.floor(EndGen.islandCenterX + (float) Math.sin(ang) * dist);
-            int mz = (int) Math.floor(EndGen.islandCenterZ + (float) Math.cos(ang) * dist);
+            int mx = (int) Math.floor(WorldGen.endIslandCenterX + (float) Math.sin(ang) * dist);
+            int mz = (int) Math.floor(WorldGen.endIslandCenterZ + (float) Math.cos(ang) * dist);
             if (mx < 2 || mx >= W - 2 || mz < 2 || mz >= D - 2) continue;
-            for (int y = EndGen.SURFACE_Y + 3; y >= EndGen.SURFACE_Y - 2; y--) {
+            for (int y = WorldGen.END_SURFACE_Y + 3; y >= WorldGen.END_SURFACE_Y - 2; y--) {
                 if (getBlock(mx, y - 1, mz) == 63 &&
                     getBlock(mx, y, mz) == 0 &&
                     getBlock(mx, y + 1, mz) == 0 &&
@@ -2477,9 +2477,9 @@ public class GameCanvas extends Canvas implements Runnable {
             }
 
             inEnd = true;
-            if (endBlocks == null || endBlocks.length < EndGen.getEndSize(endSize) * WorldGen.H * EndGen.getEndSize(endSize)) {
-                endSize = EndGen.getEndSize(overworldSize);
-                endBlocks = EndGen.generate(endSize);
+            if (endBlocks == null || endBlocks.length < WorldGen.getEndSize(endSize) * WorldGen.H * WorldGen.getEndSize(endSize)) {
+                endSize = WorldGen.getEndSize(overworldSize);
+                endBlocks = WorldGen.generateEnd(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
                 waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
@@ -2502,7 +2502,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnEnderDragon();
                 }
             } else {
-                endSize = EndGen.getEndSize(endSize);
+                endSize = WorldGen.getEndSize(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
                 waterSys.init(WorldGen.W * WorldGen.H * WorldGen.D);
@@ -2513,7 +2513,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 spawners = endSpawners;
                 chestStorage = endChests;
                 if (endNeedsCrystalScan) {
-                    EndGen.scanTowers(endBlocks, endSize);
+                    WorldGen.scanEndTowers(endBlocks, endSize);
                     if (endMobs.size() == 0) {
                         spawnEndCrystalsFromTowers();
                         spawnInitialEndermen();
@@ -2527,9 +2527,9 @@ public class GameCanvas extends Canvas implements Runnable {
                 lastDragonHealTime = System.currentTimeMillis();
             }
 
-            px = EndGen.spawnX + 0.5f;
-            py = EndGen.spawnY + 0.05f;
-            pz = EndGen.spawnZ + 0.5f;
+            px = WorldGen.endSpawnX + 0.5f;
+            py = WorldGen.endSpawnY + 0.05f;
+            pz = WorldGen.endSpawnZ + 0.5f;
             yaw = 3.14159f;
             pitch = 0.08f;
             MenuUI.showMsg(MenuUI.MSG_ENTER_END);
@@ -3216,20 +3216,20 @@ public class GameCanvas extends Canvas implements Runnable {
                     boolean loadFailed = (overworldBlocks == null);
                     if (loadFailed) overworldBlocks = WorldGen.generate(16, 0, null);
                     overworldSize = WorldGen.W;
-                    netherBlocks = NetherGen.loadNether(currentWorldName);
+                    netherBlocks = WorldGen.loadNether(currentWorldName);
                     if (netherBlocks != null) {
-                        int[] fc = NetherGen.loadFortressChest(currentWorldName, netherChests);
+                        int[] fc = WorldGen.loadFortressChest(currentWorldName, netherChests);
                         if (fc != null) {
                             netherChestX = fc[0]; netherChestY = fc[1]; netherChestZ = fc[2];
                         }
                     }
-                    endBlocks = EndGen.loadEnd(currentWorldName);
-                    if (endBlocks != null && endBlocks.length == EndGen.lastLoadedSize * WorldGen.H * EndGen.lastLoadedSize) {
-                        endSize = EndGen.lastLoadedSize;
+                    endBlocks = WorldGen.loadEnd(currentWorldName);
+                    if (endBlocks != null && endBlocks.length == WorldGen.endLastLoadedSize * WorldGen.H * WorldGen.endLastLoadedSize) {
+                        endSize = WorldGen.endLastLoadedSize;
                         endNeedsCrystalScan = true;
                     } else {
                         endBlocks = null;
-                        endSize = EndGen.getEndSize(overworldSize);
+                        endSize = WorldGen.getEndSize(overworldSize);
                         endNeedsCrystalScan = false;
                     }
                     WorldGen.setSize(overworldSize);
@@ -3269,8 +3269,8 @@ public class GameCanvas extends Canvas implements Runnable {
                 String delName = (String) worlds.elementAt(worldIdx - 1);
                 WorldGen.deleteWorld(delName);
                 WorldGen.deletePlayerData(delName);
-                NetherGen.deleteNether(delName);
-                EndGen.deleteEnd(delName);
+                WorldGen.deleteNether(delName);
+                WorldGen.deleteEnd(delName);
                 worlds = WorldGen.listWorlds();
                 worldIdx = 0;
                 state = ST_WORLDS;
@@ -3291,11 +3291,11 @@ public class GameCanvas extends Canvas implements Runnable {
                     overworldBlocks = WorldGen.generate(newWorldSize, templateType, customPattern);
                     overworldSize = WorldGen.W;
                     netherBlocks = null;
-                    NetherGen.deleteNether(currentWorldName);
+                    WorldGen.deleteNether(currentWorldName);
                     endBlocks = null;
-                    endSize = EndGen.getEndSize(overworldSize);
+                    endSize = WorldGen.getEndSize(overworldSize);
                     endNeedsCrystalScan = false;
-                    EndGen.deleteEnd(currentWorldName);
+                    WorldGen.deleteEnd(currentWorldName);
                     blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();

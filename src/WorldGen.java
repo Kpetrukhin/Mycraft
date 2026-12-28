@@ -3,11 +3,31 @@ import javax.microedition.rms.RecordStore;
 import javax.microedition.rms.RecordStoreFullException;
 import java.util.Vector;
 import java.util.Random;
+import java.util.Hashtable;
 
 public class WorldGen {
     public static int W = 16;
     public static final int H = 56;
     public static int D = 16;
+
+    public static int netherFortressChestX = -1, netherFortressChestY = -1, netherFortressChestZ = -1;
+    public static int netherFortressSpawnerX = -1, netherFortressSpawnerY = -1, netherFortressSpawnerZ = -1;
+
+    public static final int END_DEFAULT_MIN_SIZE = 40;
+    public static final int END_SURFACE_Y = 20;
+    public static final int END_TOWER_COUNT = 8;
+    public static final int END_TOWER_HALF_W = 1; // 3x3 блока (от -1 до +1)
+
+    public static int endIslandCenterX = 0;
+    public static int endIslandCenterZ = 0;
+    public static int endSpawnX = 0, endSpawnY = END_SURFACE_Y + 1, endSpawnZ = 0;
+    public static int endReturnPortalX = 0, endReturnPortalY = END_SURFACE_Y, endReturnPortalZ = 0;
+
+    public static int[] endTowerX = new int[END_TOWER_COUNT];
+    public static int[] endTowerY = new int[END_TOWER_COUNT]; // Y блока бедрока (кристалл на endTowerY + 1)
+    public static int[] endTowerZ = new int[END_TOWER_COUNT];
+    public static int endTowerCount = 0;
+    public static int endLastLoadedSize = END_DEFAULT_MIN_SIZE;
 
     public static void setSize(int size) {
         if (size < 8) size = 8;
@@ -1097,5 +1117,564 @@ public class WorldGen {
         if (!key.equals(name)) {
             try { RecordStore.deleteRecordStore("p_" + name); } catch (Throwable t) {}
         }
+    }
+
+    // ==================== ГЕНЕРАЦИЯ И ХРАНЕНИЕ АДА (NETHER) ====================
+
+    public static byte[] generateNether(int size, int portalX, int portalY, int portalZ,
+                                        boolean portalAxisX, int portalW, int portalH) {
+        setSize(size);
+
+        netherFortressChestX = -1; netherFortressChestY = -1; netherFortressChestZ = -1;
+        netherFortressSpawnerX = -1; netherFortressSpawnerY = -1; netherFortressSpawnerZ = -1;
+
+        byte[] blocks = new byte[W * H * D];
+        Random rnd = new Random(System.currentTimeMillis() ^ 0x5A3C9E1L);
+
+        int lavaLevel = 11;
+        float p1 = rnd.nextFloat() * 6.28f;
+        float p2 = rnd.nextFloat() * 6.28f;
+        float p3 = rnd.nextFloat() * 6.28f;
+
+        // 1. Рельеф Ада: бедрок снизу и сверху, холмы незерака, море лавы, свод потолка
+        for (int z = 0; z < D; z++) {
+            for (int x = 0; x < W; x++) {
+                double floorNoise = 14.0
+                    + Math.sin(x * 0.22 + p1) * 3.0
+                    + Math.cos(z * 0.22 + p2) * 3.0
+                    + Math.sin((x + z) * 0.14 + p3) * 1.6;
+                int floorY = (int) floorNoise;
+                if (floorY < 8) floorY = 8;
+                if (floorY > 21) floorY = 21;
+
+                double ceilNoise = 42.0
+                    + Math.sin(x * 0.18 + p2) * 3.5
+                    + Math.cos(z * 0.18 + p3) * 3.5;
+                int ceilY = (int) ceilNoise;
+                if (ceilY < 35) ceilY = 35;
+                if (ceilY > H - 6) ceilY = H - 6;
+
+                setBlk(blocks, x, 0, z, (byte) 29); // Бедрок дна
+                for (int y = 1; y <= floorY; y++) {
+                    setBlk(blocks, x, y, z, (byte) 31); // Незерак
+                }
+                for (int y = floorY + 1; y <= lavaLevel; y++) {
+                    setBlk(blocks, x, y, z, (byte) 32); // Море лавы
+                }
+                for (int y = ceilY; y < H - 1; y++) {
+                    setBlk(blocks, x, y, z, (byte) 31); // Свод из незерака
+                }
+                setBlk(blocks, x, H - 1, z, (byte) 29); // Бедрок потолка
+            }
+        }
+
+        // 2. Незерские руды (золотая руда 56 и кварц 59) и немного гравия (21)
+        spawnNetherOres(blocks, rnd, (byte) 56, 2, 20, Math.max(2, (W * D) / 36), 4);
+        spawnNetherOres(blocks, rnd, (byte) 59, 2, 20, Math.max(2, (W * D) / 30), 4);
+        spawnNetherOres(blocks, rnd, (byte) 56, 36, H - 3, Math.max(1, (W * D) / 60), 3);
+        spawnNetherOres(blocks, rnd, (byte) 59, 36, H - 3, Math.max(1, (W * D) / 50), 4);
+        spawnNetherOres(blocks, rnd, (byte) 21, lavaLevel - 1, lavaLevel + 2, Math.max(1, (W * D) / 90), 4);
+
+        // 3. Границы зоны портала (чтобы не затереть портал крепостью)
+        int px0 = portalAxisX ? (portalX - 1) : portalX;
+        int px1 = portalAxisX ? (portalX + portalW) : portalX;
+        int pz0 = portalAxisX ? portalZ : (portalZ - 1);
+        int pz1 = portalAxisX ? portalZ : (portalZ + portalW);
+        int py0 = portalY - 1;
+        int py1 = portalY + portalH;
+        int pCx = (px0 + px1) / 2;
+        int pCz = (pz0 + pz1) / 2;
+
+        // 4. Незерские колонны для атмосферы (только в мирах >= 20x20, вдали от портала)
+        if (W >= 20) {
+            int pillarCount = Math.max(2, (W * D) / 260);
+            for (int p = 0; p < pillarCount; p++) {
+                int cx = 2 + rnd.nextInt(Math.max(1, W - 4));
+                int cz = 2 + rnd.nextInt(Math.max(1, D - 4));
+                if (cx >= px0 - 3 && cx <= px1 + 3 && cz >= pz0 - 3 && cz <= pz1 + 3) continue;
+                for (int y = 8; y < H - 3; y++) {
+                    if (getBlk(blocks, cx, y, cz) == 0 || getBlk(blocks, cx, y, cz) == 32) {
+                        setBlk(blocks, cx, y, cz, (byte) 31);
+                    }
+                }
+            }
+        }
+
+        // 5. Адская крепость — генерируется ВСЕГДА, независимо от размера мира!
+        buildNetherFortress(blocks, rnd, px0, py0, pz0, px1, py1, pz1, pCx, pCz, lavaLevel);
+
+        return blocks;
+    }
+
+    private static void buildNetherFortress(byte[] blocks, Random rnd,
+                                            int px0, int py0, int pz0, int px1, int py1, int pz1,
+                                            int pCx, int pCz, int lavaLevel) {
+        int fw = (W >= 24) ? 7 : ((W >= 14) ? 5 : 4);
+        int fd = (D >= 24) ? 7 : ((D >= 14) ? 5 : 4);
+        if (fw > W - 2) fw = W - 2;
+        if (fd > D - 2) fd = D - 2;
+        if (fw < 4) fw = 4;
+        if (fd < 4) fd = 4;
+
+        // Размещаем крепость в самом дальнем от портала углу/квадранте карты
+        int fx0 = (pCx < W / 2) ? (W - 1 - fw) : 1;
+        int fz0 = (pCz < D / 2) ? (D - 1 - fd) : 1;
+        if (fx0 < 1) fx0 = 1;
+        if (fz0 < 1) fz0 = 1;
+        if (fx0 + fw > W - 1) fx0 = W - 1 - fw;
+        if (fz0 + fd > D - 1) fz0 = D - 1 - fd;
+
+        int fx1 = fx0 + fw - 1;
+        int fz1 = fz0 + fd - 1;
+
+        // Высота пола крепости (над морем лавы, не перекрывается с порталом даже в мире 8x8)
+        int fy = lavaLevel + 5; // 16
+        boolean overlapsPortalXZ = (fx0 <= px1 + 1 && fx1 >= px0 - 1 && fz0 <= pz1 + 1 && fz1 >= pz0 - 1);
+        if (overlapsPortalXZ) {
+            if (py1 + 2 <= 27) {
+                fy = py1 + 2;
+            } else {
+                fy = Math.max(lavaLevel + 1, py0 - 6);
+            }
+        }
+        if (fy < 4) fy = 4;
+        if (fy + 6 > H - 3) fy = H - 9;
+
+        // Опорные колонны по 4 углам вниз до самого дна
+        for (int y = 1; y < fy; y++) {
+            setBlk(blocks, fx0, y, fz0, (byte) 53);
+            setBlk(blocks, fx1, y, fz0, (byte) 53);
+            setBlk(blocks, fx0, y, fz1, (byte) 53);
+            setBlk(blocks, fx1, y, fz1, (byte) 53);
+        }
+
+        // Расчистка внутреннего пространства и пространства над крепостью
+        for (int z = fz0; z <= fz1; z++) {
+            for (int x = fx0; x <= fx1; x++) {
+                // Пол крепости
+                byte floorBlk = (rnd.nextInt(5) == 0) ? (byte) 55 : (byte) 53;
+                setBlk(blocks, x, fy, z, floorBlk);
+                // Воздух внутри (4 блока) + запас над стенами
+                for (int y = fy + 1; y <= fy + 6 && y < H - 1; y++) {
+                    setBlk(blocks, x, y, z, (byte) 0);
+                }
+            }
+        }
+
+        // Определяем, в какую сторону от крепости находится портал — там делаем входы
+        int fCx = fx0 + fw / 2;
+        int fCz = fz0 + fd / 2;
+        int doorOffsetX = fw / 2;
+        int doorOffsetZ = fd / 2;
+        boolean doorNorth = (pCz <= fCz);
+        boolean doorSouth = (pCz > fCz);
+        boolean doorWest = (pCx <= fCx);
+        boolean doorEast = (pCx > fCx);
+
+        // Стены из адских кирпичей (53 / 55) и резные угловые башни (54)
+        for (int z = fz0; z <= fz1; z++) {
+            for (int x = fx0; x <= fx1; x++) {
+                boolean isCorner = ((x == fx0 || x == fx1) && (z == fz0 || z == fz1));
+                boolean isEdge = (x == fx0 || x == fx1 || z == fz0 || z == fz1);
+                if (!isEdge) continue;
+
+                boolean isDoor = false;
+                if (z == fz0 && doorNorth && x == fx0 + doorOffsetX) isDoor = true;
+                if (z == fz1 && doorSouth && x == fx0 + doorOffsetX) isDoor = true;
+                if (x == fx0 && doorWest && z == fz0 + doorOffsetZ) isDoor = true;
+                if (x == fx1 && doorEast && z == fz0 + doorOffsetZ) isDoor = true;
+
+                if (isCorner) {
+                    for (int y = fy + 1; y <= fy + 4; y++) {
+                        setBlk(blocks, x, y, z, (byte) 54); // Резной незер-кирпич
+                    }
+                    setBlk(blocks, x, fy + 5, z, (byte) 53); // Зубец угла
+                } else if (isDoor) {
+                    // Арочный вход высотой 2 блока
+                    setBlk(blocks, x, fy + 1, z, (byte) 0);
+                    setBlk(blocks, x, fy + 2, z, (byte) 0);
+                    setBlk(blocks, x, fy + 3, z, (byte) 53);
+                    setBlk(blocks, x, fy + 4, z, (byte) 53);
+                } else {
+                    for (int y = fy + 1; y <= fy + 4; y++) {
+                        byte wallBlk = (rnd.nextInt(6) == 0) ? (byte) 55 : (byte) 53;
+                        setBlk(blocks, x, y, z, wallBlk);
+                    }
+                    // Зубцы крепости через один блок
+                    if (((x - fx0) + (z - fz0)) % 2 == 0) {
+                        setBlk(blocks, x, fy + 5, z, (byte) 53);
+                    }
+                }
+            }
+        }
+
+        // Поперечные балки наверху (красивый открытый свод, чтобы крепость хорошо просматривалась)
+        for (int x = fx0 + 1; x < fx1; x++) {
+            setBlk(blocks, x, fy + 4, fz0 + doorOffsetZ, (byte) 53);
+        }
+
+        // Мост от входа крепости к центру/порталу в больших мирах (>= 20x20)
+        if (W >= 20 && D >= 20) {
+            int stepX = (pCx > fCx) ? 1 : -1;
+            int bx = (stepX > 0) ? (fx1 + 1) : (fx0 - 1);
+            int bz = fz0 + doorOffsetZ;
+            int maxLen = Math.min(8, Math.abs(pCx - bx) - 2);
+            for (int s = 0; s < maxLen; s++) {
+                int cx = bx + stepX * s;
+                if (cx < 1 || cx >= W - 1) break;
+                if (cx >= px0 - 1 && cx <= px1 + 1 && bz >= pz0 - 2 && bz <= pz1 + 2) break;
+                // Настил моста шириной 3
+                for (int dz = -1; dz <= 1; dz++) {
+                    int cz = bz + dz;
+                    if (cz < 1 || cz >= D - 1) continue;
+                    setBlk(blocks, cx, fy, cz, (byte) 53);
+                    setBlk(blocks, cx, fy + 1, cz, (byte) 0);
+                    setBlk(blocks, cx, fy + 2, cz, (byte) 0);
+                    setBlk(blocks, cx, fy + 3, cz, (byte) 0);
+                }
+                if (bz - 1 >= 1) setBlk(blocks, cx, fy + 1, bz - 1, (byte) 53);
+                if (bz + 1 < D - 1) setBlk(blocks, cx, fy + 1, bz + 1, (byte) 53);
+                if (s % 4 == 2) {
+                    for (int y = 1; y < fy; y++) {
+                        setBlk(blocks, cx, y, bz, (byte) 53);
+                    }
+                }
+            }
+        }
+
+        // 1 СУНДУК (19) и 1 СПАВНЕР ИФРИТОВ (64) строго внутри крепости
+        int chX = fx0 + 1;
+        int chY = fy + 1;
+        int chZ = fz0 + 1;
+        int spX = fx1 - 1;
+        int spY = fy + 1;
+        int spZ = fz1 - 1;
+
+        setBlk(blocks, chX, chY - 1, chZ, (byte) 54);
+        setBlk(blocks, chX, chY, chZ, (byte) 19); // Сундук крепости
+
+        setBlk(blocks, spX, spY - 1, spZ, (byte) 54);
+        setBlk(blocks, spX, spY, spZ, (byte) 64); // Спавнер ифритов
+
+        netherFortressChestX = chX;
+        netherFortressChestY = chY;
+        netherFortressChestZ = chZ;
+        netherFortressSpawnerX = spX;
+        netherFortressSpawnerY = spY;
+        netherFortressSpawnerZ = spZ;
+    }
+
+    private static void spawnNetherOres(byte[] blocks, Random rnd, byte oreId, int minY, int maxY, int veins, int veinSize) {
+        for (int v = 0; v < veins; v++) {
+            int vx = rnd.nextInt(W);
+            int vy = minY + rnd.nextInt(Math.max(1, maxY - minY + 1));
+            int vz = rnd.nextInt(D);
+            for (int s = 0; s < veinSize; s++) {
+                if (getBlk(blocks, vx, vy, vz) == 31) {
+                    setBlk(blocks, vx, vy, vz, oreId);
+                }
+                vx += rnd.nextInt(3) - 1;
+                vy += rnd.nextInt(3) - 1;
+                vz += rnd.nextInt(3) - 1;
+            }
+        }
+    }
+
+    public static boolean saveNether(String worldName, byte[] blocks) {
+        return saveNether(worldName, blocks, W);
+    }
+
+    public static boolean saveNether(String worldName, byte[] blocks, int size) {
+        if (blocks == null) return true;
+        return saveChunkedBlocks("n_", worldName, blocks, size);
+    }
+
+    public static void deleteNether(String worldName) {
+        if (worldName == null) return;
+        String key = getStoreKey(worldName);
+        deleteStoreQuietly("n_" + key);
+        deleteStoreQuietly("nc_" + key);
+        if (!key.equals(worldName)) {
+            deleteStoreQuietly("n_" + worldName);
+            deleteStoreQuietly("nc_" + worldName);
+        }
+    }
+
+    public static boolean saveFortressChest(String worldName, int cx, int cy, int cz, int[][] data) {
+        if (worldName == null || cx < 0 || cy < 0 || cz < 0 || data == null) return false;
+        byte[] packed = new byte[77];
+        packed[0] = (byte) 0xFC;
+        packed[1] = (byte) ((cx >> 8) & 0xFF);
+        packed[2] = (byte) (cx & 0xFF);
+        packed[3] = (byte) ((cy >> 8) & 0xFF);
+        packed[4] = (byte) (cy & 0xFF);
+        packed[5] = (byte) ((cz >> 8) & 0xFF);
+        packed[6] = (byte) (cz & 0xFF);
+        int pos = 7;
+        for (int i = 0; i < 35; i++) {
+            packed[pos++] = (byte) (data[0][i] & 0xFF);
+            packed[pos++] = (byte) (data[1][i] & 0xFF);
+        }
+        return saveSingleRecord(resolveStoreName("nc_", worldName), packed);
+    }
+
+    public static int[] loadFortressChest(String worldName, Hashtable targetChests) {
+        try {
+            byte[] packed = loadLatestRecord(resolveStoreName("nc_", worldName));
+            if (packed == null || packed.length < 77 || (packed[0] & 0xFF) != 0xFC) return null;
+            int cx = ((packed[1] & 0xFF) << 8) | (packed[2] & 0xFF);
+            int cy = ((packed[3] & 0xFF) << 8) | (packed[4] & 0xFF);
+            int cz = ((packed[5] & 0xFF) << 8) | (packed[6] & 0xFF);
+            int[][] data = new int[2][35];
+            int pos = 7;
+            for (int i = 0; i < 35; i++) {
+                data[0][i] = packed[pos++] & 0xFF;
+                data[1][i] = packed[pos++] & 0xFF;
+            }
+            targetChests.put(cx + "," + cy + "," + cz, data);
+            return new int[]{cx, cy, cz};
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static byte[] loadNether(String worldName) {
+        return loadChunkedBlocks("n_", worldName, 0xFE, false, W);
+    }
+
+    // ==================== ГЕНЕРАЦИЯ И ХРАНЕНИЕ КРАЯ (END) ====================
+
+    public static int getEndSize(int baseSize) {
+        if (baseSize < END_DEFAULT_MIN_SIZE) return END_DEFAULT_MIN_SIZE;
+        if (baseSize > 256) return 256;
+        return baseSize;
+    }
+
+    public static byte[] generateEnd(int size) {
+        size = getEndSize(size);
+        int endW = size;
+        int endD = size;
+
+        byte[] blocks = new byte[endW * H * endD];
+        Random rnd = new Random(System.currentTimeMillis() ^ 0x3E7D5A1CL);
+
+        int cx = endW / 2;
+        int cz = endD / 2;
+        int surfaceY = END_SURFACE_Y;
+        endIslandCenterX = cx;
+        endIslandCenterZ = cz;
+
+        int rad = Math.min(Math.min(endW, endD) / 2 - 3, 28);
+        if (rad < 16) rad = 16;
+
+        float p1 = rnd.nextFloat() * 6.2832f;
+        float p2 = rnd.nextFloat() * 6.2832f;
+        float p3 = rnd.nextFloat() * 6.2832f;
+
+        // 1. Парящий остров Энда из эндерняка (ID 63)
+        for (int z = 1; z < endD - 1; z++) {
+            for (int x = 1; x < endW - 1; x++) {
+                float dx = x - cx;
+                float dz = z - cz;
+                float dist = (float) Math.sqrt(dx * dx + dz * dz);
+                float edgeNoise = (float) (Math.sin(x * 0.25 + p1) * 1.0 + Math.cos(z * 0.25 + p2) * 1.0);
+                float effRad = rad + edgeNoise;
+                if (dist > effRad) continue;
+
+                float rNorm = dist / effRad;
+                int topY = surfaceY;
+                if (dist > 4.5f) {
+                    int bump = (int) Math.floor(Math.sin(x * 0.18 + p2) * 0.75 + Math.cos(z * 0.18 + p1) * 0.75 + 0.5);
+                    topY = surfaceY + bump;
+                }
+                if (topY < surfaceY - 1) topY = surfaceY - 1;
+                if (topY > surfaceY + 2) topY = surfaceY + 2;
+
+                int depth = (int) ((1.0f - rNorm * rNorm) * 10.0f + 2.0f + Math.sin((x - z) * 0.3 + p3) * 1.4);
+                if (depth < 1) depth = 1;
+                int bottomY = topY - depth;
+                if (bottomY < 2) bottomY = 2;
+
+                for (int y = bottomY; y <= topY; y++) {
+                    setEndBlk(blocks, endW, H, endD, x, y, z, (byte) 63); // Эндерняк
+                }
+            }
+        }
+
+        // 2. 8 обсидиановых башен шириной 3x3, высотой 4..8 блоков, сверху бедрок (29) и кристалл Края
+        int ringR = (rad * 58) / 100;
+        if (ringR < 8) ringR = 8;
+        if (ringR > rad - 4) ringR = rad - 4;
+
+        int[] baseHeights = {4, 5, 6, 7, 8, 5, 6, 7};
+        int startShift = rnd.nextInt(END_TOWER_COUNT);
+        endTowerCount = 0;
+
+        for (int i = 0; i < END_TOWER_COUNT; i++) {
+            double ang = i * (Math.PI / 4.0);
+            int tx = cx + (int) Math.floor(Math.cos(ang) * ringR + 0.5);
+            int tz = cz + (int) Math.floor(Math.sin(ang) * ringR + 0.5);
+            if (tx < 2) tx = 2;
+            if (tx > endW - 3) tx = endW - 3;
+            if (tz < 2) tz = 2;
+            if (tz > endD - 3) tz = endD - 3;
+
+            int towerH = baseHeights[(i + startShift) % END_TOWER_COUNT];
+            if (towerH < 4) towerH = 4;
+            if (towerH > 8) towerH = 8;
+            int topObsY = surfaceY + towerH;
+            if (topObsY > H - 5) topObsY = H - 5;
+
+            int baseY = surfaceY - 5;
+            if (baseY < 3) baseY = 3;
+
+            // Тело башни 3x3 из обсидиана (ID 30)
+            for (int dz = -END_TOWER_HALF_W; dz <= END_TOWER_HALF_W; dz++) {
+                for (int dx = -END_TOWER_HALF_W; dx <= END_TOWER_HALF_W; dx++) {
+                    int bx = tx + dx;
+                    int bz = tz + dz;
+                    // Подложка из эндерняка, если край башни выходит над скосом острова
+                    int underY = baseY - 1;
+                    if (underY >= 2 && getEndBlk(blocks, endW, H, endD, bx, underY, bz) == 0) {
+                        setEndBlk(blocks, endW, H, endD, bx, underY, bz, (byte) 63);
+                    }
+                    for (int y = baseY; y <= topObsY; y++) {
+                        setEndBlk(blocks, endW, H, endD, bx, y, bz, (byte) 30);
+                    }
+                    // Чистое пространство над вершиной башни
+                    for (int y = topObsY + 1; y <= topObsY + 4 && y < H; y++) {
+                        setEndBlk(blocks, endW, H, endD, bx, y, bz, (byte) 0);
+                    }
+                }
+            }
+
+            // Сверху в центре башни — блок бедрока (ID 29), над ним спавнится кристалл Края
+            int bedrockY = topObsY + 1;
+            setEndBlk(blocks, endW, H, endD, tx, bedrockY, tz, (byte) 29);
+
+            endTowerX[endTowerCount] = tx;
+            endTowerY[endTowerCount] = bedrockY;
+            endTowerZ[endTowerCount] = tz;
+            endTowerCount++;
+        }
+
+        // 3. Обратный портал в центре острова (рамка бедрока 29; внутренние 3x3 загорятся только после победы над драконом)
+        endReturnPortalX = cx;
+        endReturnPortalY = surfaceY;
+        endReturnPortalZ = cz;
+        for (int dz = -2; dz <= 2; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                int bx = cx + dx;
+                int bz = cz + dz;
+                setEndBlk(blocks, endW, H, endD, bx, surfaceY - 1, bz, (byte) 63);
+                boolean isInner = (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1);
+                if (isInner) {
+                    setEndBlk(blocks, endW, H, endD, bx, surfaceY, bz, (byte) 0); // Загорается после победы над драконом
+                } else {
+                    setEndBlk(blocks, endW, H, endD, bx, surfaceY, bz, (byte) 29); // Рамка бедрока
+                }
+                for (int y = surfaceY + 1; y <= surfaceY + 4 && y < H; y++) {
+                    setEndBlk(blocks, endW, H, endD, bx, y, bz, (byte) 0);
+                }
+            }
+        }
+
+        // 4. Безопасная площадка спавна игрока рядом с центральным порталом
+        endSpawnX = cx;
+        endSpawnY = surfaceY + 1;
+        endSpawnZ = cz + 4;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int sx = endSpawnX + dx;
+                int sz = endSpawnZ + dz;
+                if (getEndBlk(blocks, endW, H, endD, sx, surfaceY, sz) == 0) {
+                    setEndBlk(blocks, endW, H, endD, sx, surfaceY, sz, (byte) 63);
+                }
+                setEndBlk(blocks, endW, H, endD, sx, surfaceY + 1, sz, (byte) 0);
+                setEndBlk(blocks, endW, H, endD, sx, surfaceY + 2, sz, (byte) 0);
+            }
+        }
+
+        return blocks;
+    }
+
+    public static void scanEndTowers(byte[] blocks, int size) {
+        endTowerCount = 0;
+        if (blocks == null) return;
+        int endW = size;
+        int endD = size;
+        int cx = endW / 2;
+        int cz = endD / 2;
+        endIslandCenterX = cx;
+        endIslandCenterZ = cz;
+        endReturnPortalX = cx;
+        endReturnPortalY = END_SURFACE_Y;
+        endReturnPortalZ = cz;
+        endSpawnX = cx;
+        endSpawnY = END_SURFACE_Y + 1;
+        endSpawnZ = Math.min(endD - 2, cz + 4);
+
+        for (int y = END_SURFACE_Y + 4; y < H - 1 && endTowerCount < END_TOWER_COUNT; y++) {
+            for (int z = 1; z < endD - 1 && endTowerCount < END_TOWER_COUNT; z++) {
+                for (int x = 1; x < endW - 1 && endTowerCount < END_TOWER_COUNT; x++) {
+                    if (getEndBlk(blocks, endW, H, endD, x, y, z) == 29 &&
+                        getEndBlk(blocks, endW, H, endD, x, y - 1, z) == 30 &&
+                        getEndBlk(blocks, endW, H, endD, x, y + 1, z) == 0) {
+                        endTowerX[endTowerCount] = x;
+                        endTowerY[endTowerCount] = y;
+                        endTowerZ[endTowerCount] = z;
+                        endTowerCount++;
+                    }
+                }
+            }
+        }
+    }
+
+    public static void setEndReturnPortalLit(byte[] blocks, int size, boolean lit) {
+        if (blocks == null) return;
+        int endW = size;
+        int endD = size;
+        int cx = endW / 2;
+        int cz = endD / 2;
+        endReturnPortalX = cx;
+        endReturnPortalY = END_SURFACE_Y;
+        endReturnPortalZ = cz;
+        byte innerId = lit ? (byte) 69 : (byte) 0;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                setEndBlk(blocks, endW, H, endD, cx + dx, END_SURFACE_Y, cz + dz, innerId);
+            }
+        }
+    }
+
+    private static byte getEndBlk(byte[] blocks, int w, int h, int d, int x, int y, int z) {
+        if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return 0;
+        return blocks[(y * d + z) * w + x];
+    }
+
+    private static void setEndBlk(byte[] blocks, int w, int h, int d, int x, int y, int z, byte id) {
+        if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) {
+            blocks[(y * d + z) * w + x] = id;
+        }
+    }
+
+    public static boolean saveEnd(String worldName, byte[] blocks, int size) {
+        if (blocks == null) return true;
+        return saveChunkedBlocks("e_", worldName, blocks, size);
+    }
+
+    public static void deleteEnd(String worldName) {
+        if (worldName == null) return;
+        String key = getStoreKey(worldName);
+        deleteStoreQuietly("e_" + key);
+        if (!key.equals(worldName)) {
+            deleteStoreQuietly("e_" + worldName);
+        }
+    }
+
+    public static byte[] loadEnd(String worldName) {
+        byte[] blocks = loadChunkedBlocks("e_", worldName, 0xFD, false, 0);
+        if (blocks != null) endLastLoadedSize = lastLoadedChunkSize;
+        return blocks;
     }
 }
