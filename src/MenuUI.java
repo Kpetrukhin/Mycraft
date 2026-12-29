@@ -313,7 +313,7 @@ public class MenuUI {
         if (selected) g.drawRect(sx + 1, sy + 1, size - 3, size - 3);
     }
      public static void drawMenu(Graphics g, int sw, int sh, int menuIdx) {
-         clearBg(g, sw, sh, "MYCRAFT v1.1");
+         clearBg(g, sw, sh, "MYCRAFT v1.2");
          String[] items = new String[]{ MenuUI.tr("Играть", "Play"), MenuUI.tr("Настройки", "Settings"), MenuUI.tr("Выйти", "Quit") };
          int startY = Math.max(45, (sh - (items.length * 28)) / 2);
          for (int i = 0; i < items.length; i++) drawBtn(g, sw, items[i], startY + i * 28, menuIdx == i);
