@@ -9,25 +9,25 @@ public class MenuUI {
     public static final int BLOCK_COUNT = 70;
     public static final int ITEM_COUNT = 91;
 
-    public static final String[] BLOCK_NAMES = !DEFAULT_EN ? WorldGen.splitChar(
-        "|Трава|Земля|Камень|Дуб|Листва дуба|Берёза|Листва берёзы|Печка|Алмазная руда|Железная руда|" +
-        "Угольная руда|Булыжник|Доски|Песок|Деревян. блок|Верстак|Железн. блок|Вода|Сундук|Печка|" +
-        "Гравий|Кирпичи|Глина|Алмазн. блок|Сухая пашня|Мокрая пашня|Песчаник|Гладк. песчаник|Бедрок|" +
-        "Обсидиан|Незерак|Лава|Печка|Печка|Печка|Печка|Сундук|Сундук|Сундук|Пшеница (1)|Пшеница (2)|" +
-        "Пшеница (3)|Пшеница|Огонь|Стекло|Трава|Факел|Кактус|Дверь|Лестница|Портал в Ад|Дверь|" +
-        "Незер. кирпичи|Резн. незер. кирпичи|Потреск. незер. кирпичи|Незер. золот. руда|Блок рудн. золота|" +
-        "Блок рудн. железа|Незер-кварц. руда|Кварцевый блок|Кварцевая колонна|Кварц. кирпичи|Эндерняк|" +
-        "Спавнер мобов|Саженец дуба|Паутина|Рамка портала Энда|Рамка Энда (око)|Портал Энда", '|') : null;
-
-    public static final String[] BLOCK_NAMES_EN = DEFAULT_EN ? WorldGen.splitChar(
-        "|Grass|Dirt|Stone|Oak Log|Oak Leaves|Birch Log|Birch Leaves|Furnace|Diamond Ore|Iron Ore|" +
-        "Coal Ore|Cobblestone|Oak Planks|Sand|Birch Planks|Crafting Table|Iron Block|Water|Chest|Furnace|" +
-        "Gravel|Bricks|Clay|Diamond Block|Dry Farmland|Wet Farmland|Sandstone|Smooth Sandstone|Bedrock|" +
-        "Obsidian|Netherrack|Lava|Furnace|Furnace|Furnace|Furnace|Chest|Chest|Chest|Wheat (1)|Wheat (2)|" +
-        "Wheat (3)|Wheat|Fire|Glass|Tall Grass|Torch|Cactus|Door|Ladder|Nether Portal|Door|" +
-        "Nether Bricks|Chis. Nether Bricks|Cracked Nether Bricks|Nether Gold Ore|Raw Gold Block|" +
-        "Raw Iron Block|Nether Quartz Ore|Quartz Block|Quartz Pillar|Quartz Bricks|End Stone|" +
-        "Mob Spawner|Oak Sapling|Cobweb|End Portal Frame|End Frame (Eye)|End Portal", '|') : null;
+    public static final String[] BLOCK_NAMES = WorldGen.splitChar(
+        DEFAULT_EN
+            ? "|Grass|Dirt|Stone|Oak Log|Oak Leaves|Birch Log|Birch Leaves|Furnace|Diamond Ore|Iron Ore|" +
+              "Coal Ore|Cobblestone|Oak Planks|Sand|Birch Planks|Crafting Table|Iron Block|Water|Chest|Furnace|" +
+              "Gravel|Bricks|Clay|Diamond Block|Dry Farmland|Wet Farmland|Sandstone|Smooth Sandstone|Bedrock|" +
+              "Obsidian|Netherrack|Lava|Furnace|Furnace|Furnace|Furnace|Chest|Chest|Chest|Wheat (1)|Wheat (2)|" +
+              "Wheat (3)|Wheat|Fire|Glass|Tall Grass|Torch|Cactus|Door|Ladder|Nether Portal|Door|" +
+              "Nether Bricks|Chis. Nether Bricks|Cracked Nether Bricks|Nether Gold Ore|Raw Gold Block|" +
+              "Raw Iron Block|Nether Quartz Ore|Quartz Block|Quartz Pillar|Quartz Bricks|End Stone|" +
+              "Mob Spawner|Oak Sapling|Cobweb|End Portal Frame|End Frame (Eye)|End Portal"
+            : "|Трава|Земля|Камень|Дуб|Листва дуба|Берёза|Листва берёзы|Печка|Алмазная руда|Железная руда|" +
+              "Угольная руда|Булыжник|Доски|Песок|Деревян. блок|Верстак|Железн. блок|Вода|Сундук|Печка|" +
+              "Гравий|Кирпичи|Глина|Алмазн. блок|Сухая пашня|Мокрая пашня|Песчаник|Гладк. песчаник|Бедрок|" +
+              "Обсидиан|Незерак|Лава|Печка|Печка|Печка|Печка|Сундук|Сундук|Сундук|Пшеница (1)|Пшеница (2)|" +
+              "Пшеница (3)|Пшеница|Огонь|Стекло|Трава|Факел|Кактус|Дверь|Лестница|Портал в Ад|Дверь|" +
+              "Незер. кирпичи|Резн. незер. кирпичи|Потреск. незер. кирпичи|Незер. золот. руда|Блок рудн. золота|" +
+              "Блок рудн. железа|Незер-кварц. руда|Кварцевый блок|Кварцевая колонна|Кварц. кирпичи|Эндерняк|" +
+              "Спавнер мобов|Саженец дуба|Паутина|Рамка портала Энда|Рамка Энда (око)|Портал Энда",
+        '|');
 
     public static final int[] CREATIVE_BLOCKS = {
         1, 2, 3, 4, 5, 6, 7, 13, 12, 14, 21, 23, 27, 28,
@@ -37,36 +37,34 @@ public class MenuUI {
         67, 68, 69, 29
     };
 
-    public static final String[] ITEM_NAMES = !DEFAULT_EN ? WorldGen.splitChar(
-        "Палка|Яйцо: Курица|Дер. топор|Дер. мотыга|Желез. топор|Ведро воды|Алмаз. поножи|Алмаз. нагрудник|" +
-        "Перо|Яйцо: Свинья|Дер. кирка|Дер. лопата|Желез. мотыга|Пустое ведро|Алмаз. меч|Алмаз. ботинки|" +
-        "Сырая свинина|Кам. лопата|Кам. топор|Дер. меч|Желез. кирка|Древ. уголь|Алмаз. кирка|Алмаз. лопата|" +
-        "Жар. свинина|Кам. меч|Кам. кирка|Кам. мотыга|Желез. лопата|Алмаз|Алмаз. топор|Алмаз. мотыга|" +
-        "Сырая курятина|Жар. курятина|Уголь|Желез. слиток|Желез. меч|Яблоко|Гнилая плоть|Комок глины|" +
-        "Желез. самородок|Рудное железо|Желез. ботинки|Желез. поножи|Желез. нагрудник|Желез. шлем|Стрела|" +
-        "Лук|Хлеб|Пшеница|Семена пшеницы|Огниво|Кремень|Кирпич|Кость|Алмаз. шлем||||Золотой нагрудник||" +
-        "Нить|Незер-кварц|Ведро лавы|Золотое яблоко|Золотой шлем||||Золотые поножи|Яйцо: Зомби|" +
-        "Яйцо: Скелет|Яйцо: Блейз|Огн. стержень|Огн. порошок|Жемчуг Края|Око Края|Сгусток магмы||" +
-        "Золотые ботинки|Золотой меч|Золотая лопата|Золотая кирка|Золотая мотыга|Золотой топор|" +
-        "Золотой самородок|Золотой слиток|Рудное золото||Яйцо: Магма-куб|Кристалл Края", '|') : null;
-
-    public static final String[] ITEM_NAMES_EN = DEFAULT_EN ? WorldGen.splitChar(
-        "Stick|Egg: Chicken|Wood Axe|Wood Hoe|Iron Axe|Water Bucket|Diamond Legs|Diamond Chest|" +
-        "Feather|Egg: Pig|Wood Pickaxe|Wood Shovel|Iron Hoe|Bucket|Diamond Sword|Diamond Boots|" +
-        "Raw Porkchop|Stone Shovel|Stone Axe|Wood Sword|Iron Pickaxe|Charcoal|Diamond Pickaxe|Diamond Shovel|" +
-        "Cooked Pork|Stone Sword|Stone Pickaxe|Stone Hoe|Iron Shovel|Diamond|Diamond Axe|Diamond Hoe|" +
-        "Raw Chicken|Cooked Chicken|Coal|Iron Ingot|Iron Sword|Apple|Rotten Flesh|Clay Ball|" +
-        "Iron Nugget|Raw Iron|Iron Boots|Iron Legs|Iron Chest|Iron Helmet|Arrow|" +
-        "Bow|Bread|Wheat|Wheat Seeds|Flint & Steel|Flint|Brick|Bone|Diamond Helmet||||Gold Chest||" +
-        "String|Nether Quartz|Lava Bucket|Golden Apple|Gold Helmet||||Gold Legs|Egg: Zombie|" +
-        "Egg: Skeleton|Egg: Blaze|Blaze Rod|Blaze Powder|Ender Pearl|Eye of Ender|Magma Cream||" +
-        "Gold Boots|Gold Sword|Gold Shovel|Gold Pickaxe|Gold Hoe|Gold Axe|" +
-        "Gold Nugget|Gold Ingot|Raw Gold||Egg: Magma Cube|End Crystal", '|') : null;
+    public static final String[] ITEM_NAMES = WorldGen.splitChar(
+        DEFAULT_EN
+            ? "Stick|Egg: Chicken|Wood Axe|Wood Hoe|Iron Axe|Water Bucket|Diamond Legs|Diamond Chest|" +
+              "Feather|Egg: Pig|Wood Pickaxe|Wood Shovel|Iron Hoe|Bucket|Diamond Sword|Diamond Boots|" +
+              "Raw Porkchop|Stone Shovel|Stone Axe|Wood Sword|Iron Pickaxe|Charcoal|Diamond Pickaxe|Diamond Shovel|" +
+              "Cooked Pork|Stone Sword|Stone Pickaxe|Stone Hoe|Iron Shovel|Diamond|Diamond Axe|Diamond Hoe|" +
+              "Raw Chicken|Cooked Chicken|Coal|Iron Ingot|Iron Sword|Apple|Rotten Flesh|Clay Ball|" +
+              "Iron Nugget|Raw Iron|Iron Boots|Iron Legs|Iron Chest|Iron Helmet|Arrow|" +
+              "Bow|Bread|Wheat|Wheat Seeds|Flint & Steel|Flint|Brick|Bone|Diamond Helmet||||Gold Chest||" +
+              "String|Nether Quartz|Lava Bucket|Golden Apple|Gold Helmet||||Gold Legs|Egg: Zombie|" +
+              "Egg: Skeleton|Egg: Blaze|Blaze Rod|Blaze Powder|Ender Pearl|Eye of Ender|Magma Cream||" +
+              "Gold Boots|Gold Sword|Gold Shovel|Gold Pickaxe|Gold Hoe|Gold Axe|" +
+              "Gold Nugget|Gold Ingot|Raw Gold||Egg: Magma Cube|End Crystal"
+            : "Палка|Яйцо: Курица|Дер. топор|Дер. мотыга|Желез. топор|Ведро воды|Алмаз. поножи|Алмаз. нагрудник|" +
+              "Перо|Яйцо: Свинья|Дер. кирка|Дер. лопата|Желез. мотыга|Пустое ведро|Алмаз. меч|Алмаз. ботинки|" +
+              "Сырая свинина|Кам. лопата|Кам. топор|Дер. меч|Желез. кирка|Древ. уголь|Алмаз. кирка|Алмаз. лопата|" +
+              "Жар. свинина|Кам. меч|Кам. кирка|Кам. мотыга|Желез. лопата|Алмаз|Алмаз. топор|Алмаз. мотыга|" +
+              "Сырая курятина|Жар. курятина|Уголь|Желез. слиток|Желез. меч|Яблоко|Гнилая плоть|Комок глины|" +
+              "Желез. самородок|Рудное железо|Желез. ботинки|Желез. поножи|Желез. нагрудник|Желез. шлем|Стрела|" +
+              "Лук|Хлеб|Пшеница|Семена пшеницы|Огниво|Кремень|Кирпич|Кость|Алмаз. шлем||||Золотой нагрудник||" +
+              "Нить|Незер-кварц|Ведро лавы|Золотое яблоко|Золотой шлем||||Золотые поножи|Яйцо: Зомби|" +
+              "Яйцо: Скелет|Яйцо: Блейз|Огн. стержень|Огн. порошок|Жемчуг Края|Око Края|Сгусток магмы||" +
+              "Золотые ботинки|Золотой меч|Золотая лопата|Золотая кирка|Золотая мотыга|Золотой топор|" +
+              "Золотой самородок|Золотой слиток|Рудное золото||Яйцо: Магма-куб|Кристалл Края",
+        '|');
 
     // Все 82 уникальных предмета (автоматически из непустых имён)
-    public static final int[] CREATIVE_ITEMS = buildCreativeItems(
-        DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES
-    );
+    public static final int[] CREATIVE_ITEMS = buildCreativeItems(ITEM_NAMES);
 
     private static int[] buildCreativeItems(String[] names) {
         int n = 0;
@@ -142,10 +140,8 @@ public class MenuUI {
     }
 
     public static String getItemName(int id) {
-        String[] blocks = DEFAULT_EN ? BLOCK_NAMES_EN : BLOCK_NAMES;
-        String[] items = DEFAULT_EN ? ITEM_NAMES_EN : ITEM_NAMES;
-        if (id >= 1 && id < blocks.length) return blocks[id];
-        if (id >= 101 && (id - 101) < items.length) return items[id - 101];
+        if (id >= 1 && id < BLOCK_NAMES.length) return BLOCK_NAMES[id];
+        if (id >= 101 && (id - 101) < ITEM_NAMES.length) return ITEM_NAMES[id - 101];
         return MenuUI.tr("Предмет #", "Item #") + id;
     }
 
