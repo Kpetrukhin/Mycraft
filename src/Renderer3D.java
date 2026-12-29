@@ -389,8 +389,8 @@ public class Renderer3D {
 
     private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, float light,
                                   float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        // 40..44 (пшеница 0..3, огонь) и 46 (трава) — крест X
-        if ((id >= 40 && id <= 44) || id == 46) {
+        // 40..44 (пшеница 0..3, огонь), 46 (трава), 65 (саженец дуба) и 66 (паутина) — крест X
+        if ((id >= 40 && id <= 44) || id == 46 || id == 65 || id == 66) {
             int[] tex = texRGB[id][0];
             float sh = (id == 44) ? 1.0f : light;
             drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
@@ -502,15 +502,6 @@ public class Renderer3D {
             drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 65 Саженец дуба и 66 Паутина: крест X (как высокая трава)
-        if (id == 65 || id == 66) {
-            int[] tex = texRGB[id][0];
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.85f, x + 0.15f, y + 1f, z + 0.15f, x + 0.15f, y, z + 0.15f, x + 0.85f, y, z + 0.85f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.85f, x + 0.85f, y + 1f, z + 0.15f, x + 0.85f, y, z + 0.15f, x + 0.15f, y, z + 0.85f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.15f, x + 0.15f, y + 1f, z + 0.85f, x + 0.15f, y, z + 0.85f, x + 0.85f, y, z + 0.15f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            return;
-        }
         // 67 Рамка портала Энда (пустая) и 68 (с Оком Края): высота 7/8 = 0.875f
         if (id == 67 || id == 68) {
             float topY = y + 0.875f;
@@ -587,74 +578,43 @@ public class Renderer3D {
             int baseIdx = ly * layerSize + lz * spanX + lx;
             int wBase = (y0 + ly) * strideY + (z0 + lz) * W + (x0 + lx);
 
-            if (lx < maxLX) {
-                int nIdx = baseIdx + 1;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase + 1])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = (lx + 1) | (ly << 10) | (lz << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
-            if (lx > 0) {
-                int nIdx = baseIdx - 1;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase - 1])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = (lx - 1) | (ly << 10) | (lz << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
-            if (ly < maxLY) {
-                int nIdx = baseIdx + layerSize;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase + strideY])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = lx | ((ly + 1) << 10) | (lz << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
-            if (ly > 0) {
-                int nIdx = baseIdx - layerSize;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase - strideY])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = lx | ((ly - 1) << 10) | (lz << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
-            if (lz < maxLZ) {
-                int nIdx = baseIdx + spanX;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase + W])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = lx | (ly << 10) | ((lz + 1) << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
-            if (lz > 0) {
-                int nIdx = baseIdx - spanX;
-                if (visMark[nIdx] < solidMark) {
-                    if (isTransparentOrSpecial(blocks[wBase - W])) {
-                        visMark[nIdx] = airMark;
-                        ffQueue[tail++] = lx | (ly << 10) | ((lz - 1) << 20);
-                    } else {
-                        visMark[nIdx] = solidMark;
-                    }
-                }
-            }
+            if (lx < maxLX) tail = checkNeighbor(blocks, baseIdx + 1, wBase + 1, (lx + 1) | (ly << 10) | (lz << 20), solidMark, airMark, tail);
+            if (lx > 0) tail = checkNeighbor(blocks, baseIdx - 1, wBase - 1, (lx - 1) | (ly << 10) | (lz << 20), solidMark, airMark, tail);
+            if (ly < maxLY) tail = checkNeighbor(blocks, baseIdx + layerSize, wBase + strideY, lx | ((ly + 1) << 10) | (lz << 20), solidMark, airMark, tail);
+            if (ly > 0) tail = checkNeighbor(blocks, baseIdx - layerSize, wBase - strideY, lx | ((ly - 1) << 10) | (lz << 20), solidMark, airMark, tail);
+            if (lz < maxLZ) tail = checkNeighbor(blocks, baseIdx + spanX, wBase + W, lx | (ly << 10) | ((lz + 1) << 20), solidMark, airMark, tail);
+            if (lz > 0) tail = checkNeighbor(blocks, baseIdx - spanX, wBase - W, lx | (ly << 10) | ((lz - 1) << 20), solidMark, airMark, tail);
         }
         return solidMark;
+    }
+
+    private int checkNeighbor(byte[] blocks, int nIdx, int wIdx, int packedCoord, int solidMark, int airMark, int tail) {
+        if (visMark[nIdx] < solidMark) {
+            if (isTransparentOrSpecial(blocks[wIdx])) {
+                visMark[nIdx] = airMark;
+                ffQueue[tail++] = packedCoord;
+            } else {
+                visMark[nIdx] = solidMark;
+            }
+        }
+        return tail;
+    }
+
+    private void drawFluidSide(byte[] blocks, byte[] liqLvl, byte id, float topH, int y,
+                               int nx, int nz, float qx0, float qz0, float qx1, float qz1,
+                               boolean isLod, int side, float shade,
+                               float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+        if (getBlk(blocks, nx, y, nz) != 0) return;
+        byte nb = getRawBlk(blocks, nx, y, nz);
+        float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, nx, y, nz, id)) : y;
+        float topY = y + topH;
+        if (topY > botY + 0.01f) {
+            if (isLod) {
+                drawFaceLod(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, lodLitRGB[id][side], ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            } else {
+                drawFaceTex(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, texRGB[id][1], false, shade, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            }
+        }
     }
 
     private void clearBuffersFast(int skyColor) {
@@ -782,38 +742,10 @@ public class Renderer3D {
                             else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], false, liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         }
 
-                        if (pz < z && getBlk(blocks, x, y, z - 1) == 0) {
-                            byte nb = getRawBlk(blocks, x, y, z - 1);
-                            float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x, y, z - 1, id)) : y;
-                            if (y + topH > botY + 0.01f) {
-                                if (isLod) drawFaceLod(x + 1, y + topH, z, x, y + topH, z, x, botY, z, x + 1, botY, z, lodLitRGB[id][2], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                                else drawFaceTex(x + 1, y + topH, z, x, y + topH, z, x, botY, z, x + 1, botY, z, texRGB[id][1], false, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            }
-                        }
-                        if (pz > z + 1 && getBlk(blocks, x, y, z + 1) == 0) {
-                            byte nb = getRawBlk(blocks, x, y, z + 1);
-                            float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x, y, z + 1, id)) : y;
-                            if (y + topH > botY + 0.01f) {
-                                if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, botY, z + 1, x, botY, z + 1, lodLitRGB[id][3], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                                else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, botY, z + 1, x, botY, z + 1, texRGB[id][1], false, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            }
-                        }
-                        if (px < x && getBlk(blocks, x - 1, y, z) == 0) {
-                            byte nb = getRawBlk(blocks, x - 1, y, z);
-                            float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x - 1, y, z, id)) : y;
-                            if (y + topH > botY + 0.01f) {
-                                if (isLod) drawFaceLod(x, y + topH, z, x, y + topH, z + 1, x, botY, z + 1, x, botY, z, lodLitRGB[id][4], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                                else drawFaceTex(x, y + topH, z, x, y + topH, z + 1, x, botY, z + 1, x, botY, z, texRGB[id][1], false, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            }
-                        }
-                        if (px > x + 1 && getBlk(blocks, x + 1, y, z) == 0) {
-                            byte nb = getRawBlk(blocks, x + 1, y, z);
-                            float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, x + 1, y, z, id)) : y;
-                            if (y + topH > botY + 0.01f) {
-                                if (isLod) drawFaceLod(x + 1, y + topH, z + 1, x + 1, y + topH, z, x + 1, botY, z, x + 1, botY, z + 1, lodLitRGB[id][5], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                                else drawFaceTex(x + 1, y + topH, z + 1, x + 1, y + topH, z, x + 1, botY, z, x + 1, botY, z + 1, texRGB[id][1], false, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            }
-                        }
+                        if (pz < z) drawFluidSide(blocks, liqLvl, id, topH, y, x, z - 1, x + 1, z, x, z, isLod, 2, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (pz > z + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x, z + 1, x, z + 1, x + 1, z + 1, isLod, 3, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (px < x) drawFluidSide(blocks, liqLvl, id, topH, y, x - 1, z, x, z, x, z + 1, isLod, 4, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (px > x + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x + 1, z, x + 1, z + 1, x + 1, z, isLod, 5, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         continue;
                     }
 

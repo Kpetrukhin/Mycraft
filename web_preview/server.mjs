@@ -43,7 +43,7 @@ function isAllowedPath(urlPath) {
   return false;
 }
 
-function sendIndex(res, injectBase) {
+function sendIndex(req, res, injectBase) {
   const indexPath = path.join(__dirname, 'index.html');
   fs.readFile(indexPath, 'utf8', (err, html) => {
     if (err) {
@@ -56,8 +56,13 @@ function sendIndex(res, injectBase) {
       : html;
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
       'Cache-Control': 'no-store'
     });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     res.end(body);
   });
 }
@@ -79,7 +84,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (pathname === '/' || pathname === '/index.html') {
-    sendIndex(res, true);
+    sendIndex(req, res, true);
     return;
   }
 
@@ -90,7 +95,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (pathname === '/web_preview/' || pathname === '/web_preview/index.html') {
-    sendIndex(res, false);
+    sendIndex(req, res, false);
     return;
   }
 
@@ -136,6 +141,17 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`MyCraft J2ME web preview running at http://localhost:${PORT}/`);
+let activePort = PORT;
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE' && activePort !== 3000) {
+    activePort = 3000;
+    server.listen(activePort, HOST);
+    return;
+  }
+  console.error('Failed to start web preview server:', err);
+  process.exit(1);
+});
+
+server.listen(activePort, HOST, () => {
+  console.log(`MyCraft J2ME web preview running at http://localhost:${activePort}/`);
 });
