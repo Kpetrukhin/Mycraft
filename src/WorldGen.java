@@ -747,16 +747,19 @@ public class WorldGen {
         if (rsName == null || data == null) return false;
         RecordStore rs = null;
         try {
-            // Удаляем старый RecordStore, чтобы освободить квоту и убрать фрагментацию на Nokia S40
-            deleteStoreQuietly(rsName);
             rs = RecordStore.openRecordStore(rsName, true);
-            rs.addRecord(data, 0, data.length);
+            int[] ids = getSortedRecordIds(rs);
+            if (ids.length > 0) {
+                rs.setRecord(ids[ids.length - 1], data, 0, data.length);
+                for (int i = 0; i < ids.length - 1; i++) {
+                    rs.deleteRecord(ids[i]);
+                }
+            } else {
+                rs.addRecord(data, 0, data.length);
+            }
             return true;
         } catch (Throwable t) {
             lastError = formatRmsError(t, data.length, rs);
-            safeClose(rs);
-            rs = null;
-            deleteStoreQuietly(rsName);
             return false;
         } finally {
             safeClose(rs);
@@ -799,12 +802,9 @@ public class WorldGen {
             lastSavedCompressedBytes = totalBytes;
             lastSavedChunkCount = totalChunks;
 
-            // 2. Сначала удаляем старый RecordStore и возможный legacy-дубликат (освобождает квоту на Nokia Series 40)
-            deleteStoreQuietly(rsName);
-            if (!key.equals(worldName)) {
-                deleteStoreQuietly(prefix + worldName);
-            }
+            // 2. Открываем существующий RecordStore без удаления и получаем ID записей для перезаписи
             rs = RecordStore.openRecordStore(rsName, true);
+            int[] ids = getSortedRecordIds(rs);
 
             // 3. Пишем непрерывный RLE-поток кусками строго <= 2048 байт (включая заголовок)
             byte[] buf = new byte[RMS_CHUNK_MAX];
@@ -838,7 +838,11 @@ public class WorldGen {
                 for (int e = 0; e < encLen; e++) {
                     if (pos >= RMS_CHUNK_MAX) {
                         writeChunkHeader(buf, chunkIdx, totalChunks, size);
-                        rs.addRecord(buf, 0, pos);
+                        if (chunkIdx < ids.length) {
+                            rs.setRecord(ids[chunkIdx], buf, 0, pos);
+                        } else {
+                            rs.addRecord(buf, 0, pos);
+                        }
                         chunkIdx++;
                         pos = RMS_CHUNK_HEADER;
                     }
@@ -848,7 +852,15 @@ public class WorldGen {
             }
             if (pos > RMS_CHUNK_HEADER || chunkIdx == 0) {
                 writeChunkHeader(buf, chunkIdx, totalChunks, size);
-                rs.addRecord(buf, 0, pos);
+                if (chunkIdx < ids.length) {
+                    rs.setRecord(ids[chunkIdx], buf, 0, pos);
+                } else {
+                    rs.addRecord(buf, 0, pos);
+                }
+                chunkIdx++;
+            }
+            for (int i = chunkIdx; i < ids.length; i++) {
+                rs.deleteRecord(ids[i]);
             }
             safeClose(rs);
             rs = null;
@@ -869,10 +881,6 @@ public class WorldGen {
                 reportedBytes = totalBytes + chunks * RMS_CHUNK_HEADER;
             }
             lastError = formatRmsError(t, reportedBytes, rs);
-            safeClose(rs);
-            rs = null;
-            // Убираем неполный стор, чтобы он не занимал оставшуюся квоту RMS
-            deleteStoreQuietly(rsName);
             return false;
         } finally {
             safeClose(rs);

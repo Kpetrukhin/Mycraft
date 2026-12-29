@@ -2635,13 +2635,41 @@ public class GameCanvas extends Canvas implements Runnable {
             MenuUI.drawMenu(g, sw, sh, menuIdx);
             if (lastSaveError != null) {
                 g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
+                int boxY = sh - 34;
                 g.setColor(0xFF7A1414);
-                g.fillRect(4, sh - 20, sw - 8, 16);
+                g.fillRect(4, boxY, sw - 8, 30);
                 g.setColor(0xFFFFFFFF);
-                g.drawRect(4, sh - 20, sw - 8, 16);
+                g.drawRect(4, boxY, sw - 8, 30);
+                String line1 = lastSaveError;
+                String line2 = "";
+                int errLen = lastSaveError.length();
+                int mid = errLen / 2;
+                int splitIdx = -1;
+                int bestDist = errLen;
+                for (int i = 1; i < errLen - 1; i++) {
+                    if (lastSaveError.charAt(i) == ' ') {
+                        int d = Math.abs(i - mid);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            splitIdx = i;
+                        }
+                    }
+                }
+                if (splitIdx > 0) {
+                    line1 = lastSaveError.substring(0, splitIdx);
+                    line2 = lastSaveError.substring(splitIdx + 1);
+                } else if (errLen > 28) {
+                    line1 = lastSaveError.substring(0, mid);
+                    line2 = lastSaveError.substring(mid);
+                }
                 int cx = g.getClipX(), cy = g.getClipY(), cw = g.getClipWidth(), ch = g.getClipHeight();
-                g.setClip(6, sh - 19, sw - 12, 14);
-                g.drawString(lastSaveError, 8, sh - 18, Graphics.TOP | Graphics.LEFT);
+                g.setClip(6, boxY + 1, sw - 12, 28);
+                if (line2.length() > 0) {
+                    g.drawString(line1, 8, boxY + 2, Graphics.TOP | Graphics.LEFT);
+                    g.drawString(line2, 8, boxY + 15, Graphics.TOP | Graphics.LEFT);
+                } else {
+                    g.drawString(line1, 8, boxY + 9, Graphics.TOP | Graphics.LEFT);
+                }
                 g.setClip(cx, cy, cw, ch);
                 g.setFont(Font.getDefaultFont());
             }
