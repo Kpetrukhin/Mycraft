@@ -3220,11 +3220,9 @@ public class GameCanvas extends Canvas implements Runnable {
                     overworldBlocks = WorldGen.generate(newWorldSize, templateType, customPattern);
                     overworldSize = WorldGen.W;
                     netherBlocks = null;
-                    WorldGen.deleteNether(currentWorldName);
                     endBlocks = null;
                     endSize = WorldGen.getEndSize(overworldSize);
                     endNeedsCrystalScan = false;
-                    WorldGen.deleteEnd(currentWorldName);
                     blocks = overworldBlocks;
                     rebuildRoofHeight();
                     renderer.markVisDirty();
