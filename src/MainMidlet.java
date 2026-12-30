@@ -5,7 +5,6 @@ public class MainMidlet extends MIDlet implements CommandListener {
     private GameCanvas canvas;
     private TextBox activeBox;
     private Command cmdOk = new Command("OK", Command.OK, 1);
-    private Command cmdCancel = new Command(MenuUI.tr("Отмена", "Cancel"), Command.CANCEL, 2);
     private int inputTarget = 0;
 
     public void startApp() {
@@ -21,7 +20,7 @@ public class MainMidlet extends MIDlet implements CommandListener {
         int mode = numeric ? TextField.NUMERIC : TextField.ANY;
         activeBox = new TextBox(title, initial, maxLen, mode);
         activeBox.addCommand(cmdOk);
-        activeBox.addCommand(cmdCancel);
+        activeBox.addCommand(new Command(MenuUI.tr("Отмена", "Cancel"), Command.CANCEL, 2));
         activeBox.setCommandListener(this);
         Display.getDisplay(this).setCurrent(activeBox);
     }

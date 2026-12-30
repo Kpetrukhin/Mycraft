@@ -5,6 +5,10 @@ public class Renderer3D {
     public static final int MAX_BLOCK_ID = 73;
     public static final int ITEM_START = 101;
     public static final int ITEM_COUNT = 91;
+    private static final float INV_Z_SCALE = 16777216f;
+    private static final float UV_SCALE = 1048576f;
+    private static final int ALPHA_MASK = 0xFF000000;
+
     private int[] nearGreedyStamp;
     private int[] lodGreedyStamp;
     private int greedyStampCur = 0;
@@ -17,6 +21,9 @@ public class Renderer3D {
     private int[] ffQueue;
     private float spinAngle = 0f;
     private Vector currentSpawners = null;
+
+    // Frame-invariant camera state (avoids passing 8 floats through ~90 draw calls)
+    private float camX, camY, camZ, camSinY, camCosY, camSinP, camCosP, camFov;
 
     public int[][][] texRGB = new int[MAX_BLOCK_ID + 1][4][64];
     public int[] furnaceLitFront = new int[64];
@@ -51,7 +58,6 @@ public class Renderer3D {
     private float[] nx = new float[8], ny = new float[8], nz = new float[8];
     private float[] nu = new float[8], nv = new float[8];
 
-    // Pre-allocated scratch buffers (zero GC allocations per frame/face)
     private float[] qwx = new float[4], qwy = new float[4], qwz = new float[4];
     private float[] qsX = new float[8], qsY = new float[8];
     private int[] qIz = new int[8], qUz = new int[8], qVz = new int[8];
@@ -59,15 +65,19 @@ public class Renderer3D {
     private float[] oRx = new float[8], oRy = new float[8], oRz = new float[8];
     private int[] mobTmpTex = new int[64];
 
-    private static final int[][] MOB_FIDX = {
+    private static final byte[][] MOB_FIDX = {
         {4, 5, 6, 7}, {3, 2, 1, 0},
         {4, 0, 1, 5}, {6, 2, 3, 7},
         {7, 3, 0, 4}, {5, 1, 2, 6}
     };
-    private static final int[] MOB_TEX_SLOT = {0, 0, 2, 3, 1, 1};
+    private static final byte[] MOB_TEX_SLOT = {0, 0, 2, 3, 1, 1};
     private static final float[] MOB_FSHADE = {1.0f, 0.6f, 0.9f, 0.8f, 0.78f, 0.78f};
-    private static final int[] OUTLINE_E0 = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3};
-    private static final int[] OUTLINE_E1 = {1, 2, 3, 0, 5, 6, 7, 4, 4, 5, 6, 7};
+    private static final byte[] OUTLINE_E0 = {0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3};
+    private static final byte[] OUTLINE_E1 = {1, 2, 3, 0, 5, 6, 7, 4, 4, 5, 6, 7};
+    private static final byte[] SPAWNER_DIM = {
+        15, 22, 19, 24, 16, 42, 13, 44, 16, 42,
+        19, 36, 11, 48, 24, 16, 20, 40, 24, 18
+    };
 
     public Renderer3D() {
         loadTextures();
@@ -109,10 +119,46 @@ public class Renderer3D {
         return id == 0 || id == 18 || id == 32 || (id >= 40 && id <= 52) || (id >= 64 && id <= 69);
     }
 
+    private static boolean isAlphaBlock(int id) {
+        return (id >= 40 && id <= 51) || (id >= 64 && id <= 66);
+    }
+
+    private static int getIconFace(int b) {
+        if (b == 8 || b == 16 || b == 19 || b == 20 || (b >= 37 && b <= 39) || (b >= 70 && b <= 73)) return 3;
+        if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || (b >= 64 && b <= 69) ||
+            (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) return 0;
+        return 1;
+    }
+
+    private static Image makeIcon16(int[] src8, boolean alphaZero) {
+        int[] dst16 = new int[256];
+        for (int y = 0; y < 16; y++) {
+            int sr = (y >> 1) << 3;
+            int dr = y << 4;
+            for (int x = 0; x < 16; x++) {
+                int c = src8[sr + (x >> 1)] & 0x00FFFFFF;
+                dst16[dr + x] = (alphaZero && c == 0) ? 0 : (ALPHA_MASK | c);
+            }
+        }
+        return Image.createRGBImage(dst16, 16, 16, true);
+    }
+
+    private static int shadeRGB(int c, int shInt) {
+        int r = (((c >> 16) & 0xFF) * shInt) >> 8;
+        int g = (((c >> 8) & 0xFF) * shInt) >> 8;
+        int b = ((c & 0xFF) * shInt) >> 8;
+        return ALPHA_MASK | (r << 16) | (g << 8) | b;
+    }
+
+    private static int tintHurt(int c) {
+        int r = ((c >> 16) & 0xFF) + 120;
+        if (r > 255) r = 255;
+        return ALPHA_MASK | (r << 16) | ((((c >> 8) & 0xFF) >> 1) << 8) | ((c & 0xFF) >> 1);
+    }
+
     private void loadTextures() {
         try {
             Image img = Image.createImage("/blocks.png");
-            // Упакованная карта 1..32: (col<<3) | (row<<1) | (hasFront==2 ? 1 : 0)
             byte[] map1to32 = {
                 0, 0, 8, 16, 24, 32, 40, 48, 57, 2, 10,
                 18, 26, 34, 42, 50, 59, 72, 0, 75, 57,
@@ -132,31 +178,23 @@ public class Renderer3D {
                     img.getRGB(texRGB[id][3], 0, 8, bx, by + 8, 8, 8);
                 }
             }
-            // Ряд 4 (y = 72..95): ID 53..63 (Незерские и кварцевые блоки + Эндерняк)
             if (img.getHeight() >= 96 && img.getWidth() >= 88) {
                 for (int k = 0; k < 11; k++) {
-                    int bid = 53 + k;
-                    int bx = k * 8;
+                    int bid = 53 + k, bx = k * 8;
                     img.getRGB(texRGB[bid][0], 0, 8, bx, 72, 8, 8);
                     img.getRGB(texRGB[bid][1], 0, 8, bx, 80, 8, 8);
                     img.getRGB(texRGB[bid][2], 0, 8, bx, 88, 8, 8);
                     img.getRGB(texRGB[bid][3], 0, 8, bx, 80, 8, 8);
                 }
             }
-            // Горящая печка (33..36) — лицевая грань с огнём на (64, 8)
             if (img.getWidth() >= 72 && img.getHeight() >= 16) {
                 img.getRGB(furnaceLitFront, 0, 8, 64, 8, 8, 8);
             }
-            // Лава (32): в blocks.png заполнена только верхняя клетка (80, 48)
-            System.arraycopy(texRGB[32][0], 0, texRGB[32][1], 0, 64);
-            System.arraycopy(texRGB[32][0], 0, texRGB[32][2], 0, 64);
-            System.arraycopy(texRGB[32][0], 0, texRGB[32][3], 0, 64);
+            for (int f = 1; f < 4; f++) System.arraycopy(texRGB[32][0], 0, texRGB[32][f], 0, 64);
         } catch (Exception e) {}
 
-        // Спецблоки из blocksa.png (40x32)
         try {
             Image aImg = Image.createImage("/blocksa.png");
-            // Таблица: id, face, cx, cy (координаты в сетке 8x8)
             byte[] aMap = {
                 40,0,0,0, 41,0,1,0, 42,0,2,0, 43,0,3,0,
                 44,0,4,0, 45,0,2,1, 46,0,4,1,
@@ -184,39 +222,24 @@ public class Renderer3D {
             }
         } catch (Exception e) {}
 
-
-        // Генерация иконок блоков 16x16 и усреднённых цветов для ЛОДов
         for (int b = 1; b <= MAX_BLOCK_ID; b++) {
             int tb = getTexBlock((byte) b);
             for (int side = 0; side < 6; side++) {
                 int face = (side == 0) ? 0 : (side == 1 ? 2 : 1);
-                long r = 0, g = 0, bl = 0;
+                int r = 0, g = 0, bl = 0;
                 for (int i = 0; i < 64; i++) {
                     int c = texRGB[tb][face][i];
                     r += (c >> 16) & 0xFF; g += (c >> 8) & 0xFF; bl += c & 0xFF;
                 }
                 int mult = (side == 0) ? 256 : (side == 1 ? 140 : (side <= 3 ? 210 : 185));
-                int rr = (int) ((r >> 6) * mult) >> 8;
-                int gg = (int) ((g >> 6) * mult) >> 8;
-                int bb = (int) ((bl >> 6) * mult) >> 8;
-                lodBaseRGB[b][side] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+                lodBaseRGB[b][side] = ALPHA_MASK
+                    | ((((r >> 6) * mult) >> 8) << 16)
+                    | ((((g >> 6) * mult) >> 8) << 8)
+                    | (((bl >> 6) * mult) >> 8);
             }
-            int iconFace = 1;
-            if (b == 8 || b == 16 || b == 19 || b == 20 || (b >= 37 && b <= 39) || (b >= 70 && b <= 73)) iconFace = 3;
-            else if (b == 1 || b == 18 || b == 25 || b == 26 || b == 32 || (b >= 64 && b <= 69) || (b >= 40 && b <= 51 && b != 47 && b != 48 && b != 49)) iconFace = 0;
-            int[] src8 = texRGB[tb][iconFace];
-            int[] dst16 = new int[256];
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    int c = src8[((y >> 1) << 3) + (x >> 1)];
-                    if ((b >= 40 && b <= 51 || b == 64 || b == 65 || b == 66) && (c & 0x00FFFFFF) == 0) dst16[y * 16 + x] = 0x00000000;
-                    else dst16[y * 16 + x] = 0xFF000000 | (c & 0x00FFFFFF);
-                }
-            }
-            blockIcons[b] = Image.createRGBImage(dst16, 16, 16, true);
+            blockIcons[b] = makeIcon16(texRGB[tb][getIconFace(b)], isAlphaBlock(b));
         }
 
-        // Предметы из items.png (поддержка 72x72 = 9x9 и 80x72 = 10x9)
         try {
             Image iImg = Image.createImage("/items.png");
             int cols = iImg.getWidth() / 8;
@@ -225,36 +248,19 @@ public class Renderer3D {
                 for (int c = 0; c < cols; c++) {
                     int idx;
                     if (cols == 9) {
-                        if (c == 8) {
-                            // Колонка 8: r=0..4 -> 162..166 (Нить, Кварц, Ведро лавы, Золотое яблоко, Золотой шлем)
-                            // r=5..8 -> 160, 170, 180, 190 (Золотая броня и Яйцо магма-куба)
-                            if (r < 5) idx = 61 + r;
-                            else idx = (r - 5) * 10 + 59;
-                        } else if (r < 7) {
-                            idx = r * 8 + c;
-                        } else {
-                            idx = r * 10 + c;
-                        }
+                        if (c == 8) idx = (r < 5) ? (61 + r) : ((r - 5) * 10 + 59);
+                        else idx = ((r < 7) ? r * 8 : r * 10) + c;
                     } else {
                         idx = r * cols + c;
                     }
                     if (idx < 0 || idx >= ITEM_COUNT) continue;
                     int[] raw8 = itemTexRGB[idx][0];
                     iImg.getRGB(raw8, 0, 8, c * 8, r * 8, 8, 8);
-                    int[] dst16 = new int[256];
-                    for (int y = 0; y < 16; y++) {
-                        for (int x = 0; x < 16; x++) {
-                            int col = raw8[((y >> 1) << 3) + (x >> 1)];
-                            if ((col & 0x00FFFFFF) == 0) dst16[y * 16 + x] = 0x00000000;
-                            else dst16[y * 16 + x] = 0xFF000000 | (col & 0x00FFFFFF);
-                        }
-                    }
-                    itemIcons[idx] = Image.createRGBImage(dst16, 16, 16, true);
+                    itemIcons[idx] = makeIcon16(raw8, true);
                 }
             }
         } catch (Exception e) {}
 
-        // Спрайты 10 мобов из mobs.png (80x32)
         try {
             Image mImg = Image.createImage("/mobs.png");
             byte[] coords = { 0,0, 16,0, 0,16, 16,16, 32,0, 32,16, 48,0, 64,0, 48,16, 64,16 };
@@ -267,45 +273,18 @@ public class Renderer3D {
                     mImg.getRGB(mobTexRGB[m][3], 0, 8, ox + 8, oy + 8, 8, 8);
                 }
             }
-            // Иконка Кристалла Края (ID 191, idx 90): передняя 8x8 текстура из mobs.png
-            int cIdx = 90;
-            System.arraycopy(mobTexRGB[Mob.TYPE_CRYSTAL][2], 0, itemTexRGB[cIdx][0], 0, 64);
-            int[] cDst16 = new int[256];
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    int col = itemTexRGB[cIdx][0][((y >> 1) << 3) + (x >> 1)];
-                    cDst16[y * 16 + x] = 0xFF000000 | (col & 0x00FFFFFF);
-                }
-            }
-            itemIcons[cIdx] = Image.createRGBImage(cDst16, 16, 16, true);
+            System.arraycopy(mobTexRGB[Mob.TYPE_CRYSTAL][2], 0, itemTexRGB[90][0], 0, 64);
+            itemIcons[90] = makeIcon16(itemTexRGB[90][0], false);
         } catch (Exception e) {}
 
-        // Фон меню из wall.png
         try {
             Image rawW = Image.createImage("/wall.png");
             int ww = rawW.getWidth(), wh = rawW.getHeight();
             int[] wBuf = new int[ww * wh];
             rawW.getRGB(wBuf, 0, ww, 0, 0, ww, wh);
-            for (int i = 0; i < wBuf.length; i++) {
-                int c = wBuf[i];
-                int r = ((c >> 16) & 0xFF) >> 1;
-                int g = ((c >> 8) & 0xFF) >> 1;
-                int b = (c & 0xFF) >> 1;
-                wBuf[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
-            }
+            for (int i = 0; i < wBuf.length; i++) wBuf[i] = shadeRGB(wBuf[i], 128);
             menuBgTile = Image.createRGBImage(wBuf, ww, wh, false);
         } catch (Exception e) { menuBgTile = null; }
-    }
-
-    private int computeAvgColor(int[] pixels) {
-        int sr = 0, sg = 0, sb = 0;
-        for (int i = 0; i < 64; i++) {
-            int c = pixels[i];
-            sr += (c >> 16) & 0xFF;
-            sg += (c >> 8) & 0xFF;
-            sb += c & 0xFF;
-        }
-        return 0xFF000000 | ((sr >> 6) << 16) | ((sg >> 6) << 8) | (sb >> 6);
     }
 
     private float calcDayLight(int worldTime) {
@@ -333,237 +312,178 @@ public class Renderer3D {
             int sr = (int) (135 * cachedDayLight);
             int sg = (int) (206 * cachedDayLight);
             int sb = (int) (235 * cachedDayLight + 20 * (1f - cachedDayLight));
-            cachedSkyColor = 0xFF000000 | (sr << 16) | (sg << 8) | sb;
+            cachedSkyColor = ALPHA_MASK | (sr << 16) | (sg << 8) | sb;
         }
 
         float[] sideShades = {1.0f, 0.55f, 0.82f, 0.82f, 0.72f, 0.72f};
         for (int b = 1; b <= MAX_BLOCK_ID; b++) {
             for (int side = 0; side < 6; side++) {
                 int face = (side == 0) ? 0 : (side == 1 ? 2 : 1);
-                int c = lodBaseRGB[b][face];
-                int shInt = (int) (sideShades[side] * cachedDayLight * 256);
-                int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                int bl = ((c & 0xFF) * shInt) >> 8;
-                lodLitRGB[b][side] = 0xFF000000 | (r << 16) | (g << 8) | bl;
+                lodLitRGB[b][side] = shadeRGB(lodBaseRGB[b][face], (int) (sideShades[side] * cachedDayLight * 256));
             }
         }
     }
-     private int getTexBlock(byte id) {
+
+    private int getTexBlock(byte id) {
         if (id == 20 || (id >= 33 && id <= 36) || (id >= 70 && id <= 72)) return 8;
         if ((id >= 37 && id <= 39) || id == 73) return 19;
         return id;
     }
-    
+
     private int[] getFacePixels(byte id, int side) {
-        if (id == 8 || id == 20) {
-            if (side == 3) return texRGB[8][3];
-        } else if (id == 70) {
-            if (side == 2) return texRGB[8][3];
-        } else if (id == 71) {
-            if (side == 4) return texRGB[8][3];
-        } else if (id == 72) {
-            if (side == 5) return texRGB[8][3];
-        } else if (id >= 33 && id <= 36) {
-            if (side == (id - 33) + 2) return furnaceLitFront;
-        } else if (id == 16) {
-            if (side == 3) return texRGB[16][3];
-        } else if (id == 19) {
-            if (side == 3) return texRGB[19][3];
-        } else if (id >= 37 && id <= 39) {
-            if (side == (id - 37) + 2) return texRGB[19][3];
-        } else if (id == 73) {
-            if (side == 5) return texRGB[19][3];
+        switch (id) {
+            case 8: case 16: case 19: case 20:
+                if (side == 3) return texRGB[getTexBlock(id)][3];
+                break;
+            case 70: if (side == 2) return texRGB[8][3]; break;
+            case 71: if (side == 4) return texRGB[8][3]; break;
+            case 72: if (side == 5) return texRGB[8][3]; break;
+            case 73: if (side == 5) return texRGB[19][3]; break;
+            default:
+                if (id >= 33 && id <= 36 && side == (id - 33) + 2) return furnaceLitFront;
+                if (id >= 37 && id <= 39 && side == (id - 37) + 2) return texRGB[19][3];
+                break;
         }
-        int tb = getTexBlock(id);
-        int face = 1;
-        if (side == 0) face = 0;
-        else if (side == 1) face = 2;
-        return texRGB[tb][face];
-    }
-
-
-    private boolean isRotUV(byte id, int side) {
-        return false;
+        return texRGB[getTexBlock(id)][(side == 0) ? 0 : (side == 1 ? 2 : 1)];
     }
 
     private void drawRotFaceAlpha(float lx0, float y0, float lz0, float lx1, float y1, float lz1,
                                   float lx2, float y2, float lz2, float lx3, float y3, float lz3,
-                                  int x, int z, int dir, int[] tex, float light, boolean cullBackface,
-                                  float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+                                  int x, int z, int dir, int[] tex, float light, boolean cullBackface) {
         float x0, z0, x1, z1, x2, z2, x3, z3;
         if (dir == 1) {
-            x0 = x + 1f - lx0; z0 = z + 1f - lz0;
-            x1 = x + 1f - lx1; z1 = z + 1f - lz1;
-            x2 = x + 1f - lx2; z2 = z + 1f - lz2;
-            x3 = x + 1f - lx3; z3 = z + 1f - lz3;
+            x0 = x + 1f - lx0; z0 = z + 1f - lz0; x1 = x + 1f - lx1; z1 = z + 1f - lz1;
+            x2 = x + 1f - lx2; z2 = z + 1f - lz2; x3 = x + 1f - lx3; z3 = z + 1f - lz3;
         } else if (dir == 2) {
-            x0 = x + lz0; z0 = z + 1f - lx0;
-            x1 = x + lz1; z1 = z + 1f - lx1;
-            x2 = x + lz2; z2 = z + 1f - lx2;
-            x3 = x + lz3; z3 = z + 1f - lx3;
+            x0 = x + lz0; z0 = z + 1f - lx0; x1 = x + lz1; z1 = z + 1f - lx1;
+            x2 = x + lz2; z2 = z + 1f - lx2; x3 = x + lz3; z3 = z + 1f - lx3;
         } else if (dir == 3) {
-            x0 = x + 1f - lz0; z0 = z + lx0;
-            x1 = x + 1f - lz1; z1 = z + lx1;
-            x2 = x + 1f - lz2; z2 = z + lx2;
-            x3 = x + 1f - lz3; z3 = z + lx3;
+            x0 = x + 1f - lz0; z0 = z + lx0; x1 = x + 1f - lz1; z1 = z + lx1;
+            x2 = x + 1f - lz2; z2 = z + lx2; x3 = x + 1f - lz3; z3 = z + lx3;
         } else {
-            x0 = x + lx0; z0 = z + lz0;
-            x1 = x + lx1; z1 = z + lz1;
-            x2 = x + lx2; z2 = z + lz2;
-            x3 = x + lx3; z3 = z + lz3;
+            x0 = x + lx0; z0 = z + lz0; x1 = x + lx1; z1 = z + lz1;
+            x2 = x + lx2; z2 = z + lz2; x3 = x + lx3; z3 = z + lz3;
         }
-        drawFaceTexAlpha(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, false, light, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, light, cullBackface);
     }
 
-    private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, int rot, float light,
-                                  float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        // 40..44 (пшеница 0..3, огонь), 46 (трава), 65 (саженец дуба) и 66 (паутина) — крест X
+    private void drawDoorSide(float x0, float z0, float x1, float z1, int x, int y, int z, int rot,
+                              int[] topTex, int[] botTex, float sh) {
+        drawRotFaceAlpha(x0, y + 2, z0, x1, y + 2, z1, x1, y + 1, z1, x0, y + 1, z0, x, z, rot, topTex, sh, false);
+        drawRotFaceAlpha(x0, y + 1, z0, x1, y + 1, z1, x1, y,     z1, x0, y,     z0, x, z, rot, botTex, sh, false);
+    }
+
+    private void drawBox6(int x, int y, int z, int[] tex, float light, boolean cullView) {
+        if (!cullView || camY > y + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, light, false);
+        if (!cullView || camY < y) drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, 0.7f * light, false);
+        if (!cullView || camZ < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, 0.9f * light, false);
+        if (!cullView || camZ > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, 0.9f * light, false);
+        if (!cullView || camX < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, 0.8f * light, false);
+        if (!cullView || camX > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, 0.8f * light, false);
+    }
+
+    private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, int rot, float light) {
         if ((id >= 40 && id <= 44) || id == 46 || id == 65 || id == 66) {
             int[] tex = texRGB[id][0];
             float sh = (id == 44) ? 1.0f : light;
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.85f, x + 0.15f, y + 1f, z + 0.15f, x + 0.15f, y, z + 0.15f, x + 0.85f, y, z + 0.85f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.85f, x + 0.85f, y + 1f, z + 0.15f, x + 0.85f, y, z + 0.15f, x + 0.15f, y, z + 0.85f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.15f, x + 0.15f, y + 1f, z + 0.85f, x + 0.15f, y, z + 0.85f, x + 0.85f, y, z + 0.15f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            float a = 0.15f, b = 0.85f;
+            drawFaceTexAlpha(x + a, y + 1f, z + a, x + b, y + 1f, z + b, x + b, y, z + b, x + a, y, z + a, tex, sh, false);
+            drawFaceTexAlpha(x + b, y + 1f, z + b, x + a, y + 1f, z + a, x + a, y, z + a, x + b, y, z + b, tex, sh, false);
+            drawFaceTexAlpha(x + a, y + 1f, z + b, x + b, y + 1f, z + a, x + b, y, z + a, x + a, y, z + b, tex, sh, false);
+            drawFaceTexAlpha(x + b, y + 1f, z + a, x + a, y + 1f, z + b, x + a, y, z + b, x + b, y, z + a, tex, sh, false);
             return;
         }
-        // 45 Стекло
         if (id == 45) {
-            int[] tex = texRGB[45][0];
-            if (ey > y + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawBox6(x, y, z, texRGB[45][0], light, true);
             return;
         }
-        // 47 Факел: текстура 8x8 без сжатия, грани сдвинуты к центру на 0.4375 (1/16 от центра), макушка опущена на 6/8 = 0.75f
-                // 47 Факел: 2x6x2 пикселя (ширина/глубина 0.25, высота 0.75)
         if (id == 47) {
             float off = 0.375f;
-            drawFaceTexAlpha(x, y + 0.75f, z + 1, x + 1, y + 0.75f, z + 1, x + 1, y + 0.75f, z, x, y + 0.75f, z, texRGB[47][0], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + off, x, y + 1, z + off, x, y, z + off, x + 1, y, z + off, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z + 1 - off, x + 1, y + 1, z + 1 - off, x + 1, y, z + 1 - off, x, y, z + 1 - off, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + off, y + 1, z, x + off, y + 1, z + 1, x + off, y, z + 1, x + off, y, z, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1 - off, y + 1, z + 1, x + 1 - off, y + 1, z, x + 1 - off, y, z, x + 1 - off, y, z + 1, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 0.75f, z + 1, x + 1, y + 0.75f, z + 1, x + 1, y + 0.75f, z, x, y + 0.75f, z, texRGB[47][0], 1.0f, false);
+            drawFaceTexAlpha(x + 1, y + 1, z + off, x, y + 1, z + off, x, y, z + off, x + 1, y, z + off, texRGB[47][1], 1.0f, false);
+            drawFaceTexAlpha(x, y + 1, z + 1 - off, x + 1, y + 1, z + 1 - off, x + 1, y, z + 1 - off, x, y, z + 1 - off, texRGB[47][1], 1.0f, false);
+            drawFaceTexAlpha(x + off, y + 1, z, x + off, y + 1, z + 1, x + off, y, z + 1, x + off, y, z, texRGB[47][1], 1.0f, false);
+            drawFaceTexAlpha(x + 1 - off, y + 1, z + 1, x + 1 - off, y + 1, z, x + 1 - off, y, z, x + 1 - off, y, z + 1, texRGB[47][1], 1.0f, false);
             return;
         }
-                        // 48 Кактус: макушка и дно сдвинуты на x + e, z - e — ровно в центр стенок
         if (id == 48) {
             float e = 0.0625f;
-            if (ey > y + 1) drawFaceTexAlpha(x + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z - e, x + e, y + 1, z - e, texRGB[48][0], false, light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTexAlpha(x + e, y, z - e, x + 1 + e, y, z - e, x + 1 + e, y, z + 1 - e, x + e, y, z + 1 - e, texRGB[48][2], false, 0.55f * light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexInternal(x + 1 - e, y + 1, z + e, x + 1 - e, y, z + e, x - e, y, z + e, x - e, y + 1, z + e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexInternal(x + e, y + 1, z + 1 - e, x + e, y, z + 1 - e, x + 1 + e, y, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexInternal(x + e, y + 1, z + e, x + e, y, z + e, x + e, y, z + 1 + e, x + e, y + 1, z + 1 + e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexInternal(x + 1 - e, y + 1, z + 1 - e, x + 1 - e, y, z + 1 - e, x + 1 - e, y, z - e, x + 1 - e, y + 1, z - e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (camY > y + 1) drawFaceTexAlpha(x + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z - e, x + e, y + 1, z - e, texRGB[48][0], light, true);
+            if (camY < y) drawFaceTexAlpha(x + e, y, z - e, x + 1 + e, y, z - e, x + 1 + e, y, z + 1 - e, x + e, y, z + 1 - e, texRGB[48][2], 0.55f * light, true);
+            drawFaceTexInternal(x + 1 - e, y + 1, z + e, x + 1 - e, y, z + e, x - e, y, z + e, x - e, y + 1, z + e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true);
+            drawFaceTexInternal(x + e, y + 1, z + 1 - e, x + e, y, z + 1 - e, x + 1 + e, y, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true);
+            drawFaceTexInternal(x + e, y + 1, z + e, x + e, y, z + e, x + e, y, z + 1 + e, x + e, y + 1, z + 1 + e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true);
+            drawFaceTexInternal(x + 1 - e, y + 1, z + 1 - e, x + 1 - e, y, z + 1 - e, x + 1 - e, y, z - e, x + 1 - e, y + 1, z - e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true);
             return;
         }
-        // 49 Дверь закрытая (поворот по 4 сторонам через rot = 0..3): торцы сжаты в 2 раза и сдвинуты к полотну
-        if (id == 49) {
-            float z0 = 0.875f, z1 = 1.0f;
-            float tz0 = 0.6875f, tz1 = 1.1875f;
-            drawRotFaceAlpha(0f, y + 2, z1, 1f, y + 2, z1, 1f, y + 1, z1, 0f, y + 1, z1, x, z, rot, texRGB[49][0], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(0f, y + 1, z1, 1f, y + 1, z1, 1f, y, z1, 0f, y, z1, x, z, rot, texRGB[49][1], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(1f, y + 2, z0, 0f, y + 2, z0, 0f, y + 1, z0, 1f, y + 1, z0, x, z, rot, texRGB[49][0], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(1f, y + 1, z0, 0f, y + 1, z0, 0f, y, z0, 1f, y, z0, x, z, rot, texRGB[49][1], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            // Торцы шириной 0.5 (сжатие в 2 раза)
-            drawRotFaceAlpha(0f, y + 2, tz0, 0f, y + 2, tz1, 0f, y + 1, tz1, 0f, y + 1, tz0, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(0f, y + 1, tz0, 0f, y + 1, tz1, 0f, y, tz1, 0f, y, tz0, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(1f, y + 2, tz1, 1f, y + 2, tz0, 1f, y + 1, tz0, 1f, y + 1, tz1, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(1f, y + 1, tz1, 1f, y + 1, tz0, 1f, y, tz0, 1f, y, tz1, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(0f, y + 2, tz1, 1f, y + 2, tz1, 1f, y + 2, tz0, 0f, y + 2, tz0, x, z, rot, texRGB[49][2], light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            return;
-        }
-        // 52 Дверь открытая (поворот по 4 сторонам через rot = 0..3): торцы сжаты в 2 раза и сдвинуты к полотну
-        if (id == 52) {
-            float x0 = 0f, x1 = 0.125f;
-            float tx0 = -0.1875f, tx1 = 0.3125f;
-            drawRotFaceAlpha(x0, y + 2, 0f, x0, y + 2, 1f, x0, y + 1, 1f, x0, y + 1, 0f, x, z, rot, texRGB[49][0], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(x0, y + 1, 0f, x0, y + 1, 1f, x0, y, 1f, x0, y, 0f, x, z, rot, texRGB[49][1], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(x1, y + 2, 1f, x1, y + 2, 0f, x1, y + 1, 0f, x1, y + 1, 1f, x, z, rot, texRGB[49][0], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(x1, y + 1, 1f, x1, y + 1, 0f, x1, y, 0f, x1, y, 1f, x, z, rot, texRGB[49][1], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(tx1, y + 2, 0f, tx0, y + 2, 0f, tx0, y + 1, 0f, tx1, y + 1, 0f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(tx1, y + 1, 0f, tx0, y + 1, 0f, tx0, y, 0f, tx1, y, 0f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(tx0, y + 2, 1f, tx1, y + 2, 1f, tx1, y + 1, 1f, tx0, y + 1, 1f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(tx0, y + 1, 1f, tx1, y + 1, 1f, tx1, y, 1f, tx0, y, 1f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(tx0, y + 2, 1f, tx1, y + 2, 1f, tx1, y + 2, 0f, tx0, y + 2, 0f, x, z, rot, texRGB[49][2], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            return;
-        }
-        // 50 Лестница (поворот по 4 сторонам через rot = 0..3)
-        if (id == 50) {
-            int[] tex = texRGB[50][0];
-            drawRotFaceAlpha(0f, y + 1, 0.92f, 1f, y + 1, 0.92f, 1f, y, 0.92f, 0f, y, 0.92f, x, z, rot, tex, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawRotFaceAlpha(1f, y + 1, 0.92f, 0f, y + 1, 0.92f, 0f, y, 0.92f, 1f, y, 0.92f, x, z, rot, tex, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            return;
-        }
-        // 51 Портал в Ад (ориентация по X или Z в зависимости от рамки)
-        if (id == 51) {
-            int[] tex = texRGB[51][0];
-            byte xM = getRawBlk(blocks, x - 1, y, z);
-            byte xP = getRawBlk(blocks, x + 1, y, z);
-            byte zM = getRawBlk(blocks, x, y, z - 1);
-            byte zP = getRawBlk(blocks, x, y, z + 1);
-            boolean hasX = (xM == 51 || xM == 30 || xP == 51 || xP == 30);
-            boolean hasZ = (zM == 51 || zM == 30 || zP == 51 || zP == 30);
-            if (hasZ && !hasX) {
-                drawFaceTex(x + 0.5f, y + 1, z, x + 0.5f, y + 1, z + 1, x + 0.5f, y, z + 1, x + 0.5f, y, z, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                drawFaceTex(x + 0.5f, y + 1, z + 1, x + 0.5f, y + 1, z, x + 0.5f, y, z, x + 0.5f, y, z + 1, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        if (id == 49 || id == 52) {
+            int[] t0 = texRGB[49][0], t1 = texRGB[49][1], t2 = texRGB[49][2];
+            if (id == 49) {
+                float tz0 = 0.6875f, tz1 = 1.1875f;
+                drawDoorSide(0f, 1.0f, 1f, 1.0f, x, y, z, rot, t0, t1, light);
+                drawDoorSide(1f, 0.875f, 0f, 0.875f, x, y, z, rot, t0, t1, 0.85f * light);
+                drawDoorSide(0f, tz0, 0f, tz1, x, y, z, rot, t2, t2, 0.75f * light);
+                drawDoorSide(1f, tz1, 1f, tz0, x, y, z, rot, t2, t2, 0.75f * light);
+                drawRotFaceAlpha(0f, y + 2, tz1, 1f, y + 2, tz1, 1f, y + 2, tz0, 0f, y + 2, tz0, x, z, rot, t2, light, true);
             } else {
-                drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                float tx0 = -0.1875f, tx1 = 0.3125f;
+                drawDoorSide(0f, 0f, 0f, 1f, x, y, z, rot, t0, t1, light);
+                drawDoorSide(0.125f, 1f, 0.125f, 0f, x, y, z, rot, t0, t1, 0.85f * light);
+                drawDoorSide(tx1, 0f, tx0, 0f, x, y, z, rot, t2, t2, 0.75f * light);
+                drawDoorSide(tx0, 1f, tx1, 1f, x, y, z, rot, t2, t2, 0.75f * light);
+                drawRotFaceAlpha(tx0, y + 2, 1f, tx1, y + 2, 1f, tx1, y + 2, 0f, tx0, y + 2, 0f, x, z, rot, t2, light, false);
             }
             return;
         }
-        // 64 Спавнер мобов: прозрачная решётка со всех 6 сторон + крутящийся мини-Блейз внутри
-        if (id == 64) {
-            int[] tex = texRGB[64][0];
-            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-
-            // Крутящаяся мини-моделька моба внутри спавнера
-            drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        if (id == 50) {
+            int[] tex = texRGB[50][0];
+            drawRotFaceAlpha(0f, y + 1, 0.92f, 1f, y + 1, 0.92f, 1f, y, 0.92f, 0f, y, 0.92f, x, z, rot, tex, light, false);
+            drawRotFaceAlpha(1f, y + 1, 0.92f, 0f, y + 1, 0.92f, 0f, y, 0.92f, 1f, y, 0.92f, x, z, rot, tex, 0.85f * light, false);
             return;
         }
-        // 67 Рамка портала Энда (пустая) и 68 (с Оком Края): высота 7/8 = 0.875f
+        if (id == 51) {
+            int[] tex = texRGB[51][0];
+            byte xM = getRawBlk(blocks, x - 1, y, z), xP = getRawBlk(blocks, x + 1, y, z);
+            byte zM = getRawBlk(blocks, x, y, z - 1), zP = getRawBlk(blocks, x, y, z + 1);
+            boolean hasX = (xM == 51 || xM == 30 || xP == 51 || xP == 30);
+            boolean hasZ = (zM == 51 || zM == 30 || zP == 51 || zP == 30);
+            if (hasZ && !hasX) {
+                drawFaceTex(x + 0.5f, y + 1, z, x + 0.5f, y + 1, z + 1, x + 0.5f, y, z + 1, x + 0.5f, y, z, tex, 1.0f, false);
+                drawFaceTex(x + 0.5f, y + 1, z + 1, x + 0.5f, y + 1, z, x + 0.5f, y, z, x + 0.5f, y, z + 1, tex, 1.0f, false);
+            } else {
+                drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, 1.0f, false);
+                drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, 1.0f, false);
+            }
+            return;
+        }
+        if (id == 64) {
+            drawBox6(x, y, z, texRGB[64][0], light, false);
+            drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle);
+            return;
+        }
         if (id == 67 || id == 68) {
             float topY = y + 0.875f;
-            if (ey > topY) drawFaceTex(x, topY, z + 1, x + 1, topY, z + 1, x + 1, topY, z, x, topY, z, texRGB[id][0], false, light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, texRGB[id][2], false, 0.55f * light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez < z) drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez > z + 1) drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex < x) drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex > x + 1) drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (camY > topY) drawFaceTex(x, topY, z + 1, x + 1, topY, z + 1, x + 1, topY, z, x, topY, z, texRGB[id][0], light, true);
+            if (camY < y) drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, texRGB[id][2], 0.55f * light, true);
+            if (camZ < z) drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true);
+            if (camZ > z + 1) drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true);
+            if (camX < x) drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true);
+            if (camX > x + 1) drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true);
             return;
         }
-        // 69 Портал Энда: непрозрачная тёмная звёздная плоскость на высоте 0.75f
         if (id == 69) {
             float pyTop = y + 0.75f;
-            int[] tex = texRGB[69][0];
-            drawFaceTex(x, pyTop, z + 1, x + 1, pyTop, z + 1, x + 1, pyTop, z, x, pyTop, z, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            return;
+            drawFaceTex(x, pyTop, z + 1, x + 1, pyTop, z + 1, x + 1, pyTop, z, x, pyTop, z, texRGB[69][0], 1.0f, false);
         }
     }
-    
-        // Flood-Fill от головы камеры: помечает только блоки, реально достижимые по воздуху/прозрачным блокам.
-    // Закрытые пещеры и толща камня под землёй полностью отсекаются до рендера!
 
     private int computeVisibleFloodFill(byte[] blocks, int x0, int y0, int z0, int x1, int y1, int z1,
-                                        float px, float eyeY, float pz, int W, int H, int D, int strideY) {
-        int spanX = x1 - x0 + 1;
-        int spanY = y1 - y0 + 1;
-        int spanZ = z1 - z0 + 1;
+                                        int W, int D, int strideY) {
+        int spanX = x1 - x0 + 1, spanY = y1 - y0 + 1, spanZ = z1 - z0 + 1;
         int total = spanX * spanY * spanZ;
-
-        int sx = Math.max(x0, Math.min(x1, (int) Math.floor(px)));
-        int sy = Math.max(y0, Math.min(y1, (int) Math.floor(eyeY)));
-        int sz = Math.max(z0, Math.min(z1, (int) Math.floor(pz)));
+        int sx = Math.max(x0, Math.min(x1, (int) Math.floor(camX)));
+        int sy = Math.max(y0, Math.min(y1, (int) Math.floor(camY)));
+        int sz = Math.max(z0, Math.min(z1, (int) Math.floor(camZ)));
 
         if (!visDirty && visMark != null && visMark.length >= total &&
             sx == lastFfSx && sy == lastFfSy && sz == lastFfSz &&
@@ -571,7 +491,6 @@ public class Renderer3D {
             x1 == lastFfX1 && y1 == lastFfY1 && z1 == lastFfZ1) {
             return visStamp - 2;
         }
-
         if (visMark == null || visMark.length < total) {
             visMark = new int[total];
             visStamp = 1;
@@ -581,29 +500,23 @@ public class Renderer3D {
         }
         if (ffQueue == null || ffQueue.length < total) ffQueue = new int[total];
 
-        int solidMark = visStamp;
-        int airMark = visStamp + 1;
+        int solidMark = visStamp, airMark = visStamp + 1;
         visStamp += 2;
-
         lastFfSx = sx; lastFfSy = sy; lastFfSz = sz;
         lastFfX0 = x0; lastFfY0 = y0; lastFfZ0 = z0;
         lastFfX1 = x1; lastFfY1 = y1; lastFfZ1 = z1;
         visDirty = false;
 
         int slx = sx - x0, sly = sy - y0, slz = sz - z0;
-        int startIdx = (sly * spanZ + slz) * spanX + slx;
-        visMark[startIdx] = airMark;
+        visMark[(sly * spanZ + slz) * spanX + slx] = airMark;
         int head = 0, tail = 0;
         ffQueue[tail++] = slx | (sly << 10) | (slz << 20);
-
         int layerSize = spanX * spanZ;
         int maxLX = spanX - 1, maxLY = spanY - 1, maxLZ = spanZ - 1;
 
         while (head < tail) {
             int packed = ffQueue[head++];
-            int lx = packed & 1023;
-            int ly = (packed >> 10) & 1023;
-            int lz = (packed >> 20) & 1023;
+            int lx = packed & 1023, ly = (packed >> 10) & 1023, lz = (packed >> 20) & 1023;
             int baseIdx = ly * layerSize + lz * spanX + lx;
             int wBase = (y0 + ly) * strideY + (z0 + lz) * W + (x0 + lx);
 
@@ -631,18 +544,14 @@ public class Renderer3D {
 
     private void drawFluidSide(byte[] blocks, byte[] liqLvl, byte id, float topH, int y,
                                int nx, int nz, float qx0, float qz0, float qx1, float qz1,
-                               boolean isLod, int side, float shade,
-                               float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+                               boolean isLod, int side, float shade) {
         if (getBlk(blocks, nx, y, nz) != 0) return;
         byte nb = getRawBlk(blocks, nx, y, nz);
         float botY = (nb == id) ? (y + getFluidTopH(blocks, liqLvl, nx, y, nz, id)) : y;
         float topY = y + topH;
         if (topY > botY + 0.01f) {
-            if (isLod) {
-                drawFaceLod(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, lodLitRGB[id][side], false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            } else {
-                drawFaceTex(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, texRGB[id][1], false, shade, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            }
+            if (isLod) drawFaceLod(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, lodLitRGB[id][side], false);
+            else drawFaceTex(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, texRGB[id][1], shade, false);
         }
     }
 
@@ -660,6 +569,13 @@ public class Renderer3D {
             System.arraycopy(screenBuf, 0, screenBuf, filled, copyLen);
             System.arraycopy(invZBuf, 0, invZBuf, filled, copyLen);
             filled += copyLen;
+        }
+    }
+
+    private static void markStamp(int[] stamp, int gStamp, int x0, int z0, int spanW, int x, int z, int runW, int runD) {
+        for (int kz = 0; kz < runD; kz++) {
+            int rowOff = (z + kz - z0) * spanW + (x - x0);
+            for (int kx = 0; kx < runW; kx++) stamp[rowOff + kx] = gStamp;
         }
     }
 
@@ -683,18 +599,15 @@ public class Renderer3D {
         updateLazyLightIfNeeded(worldTime, inNether, inEnd);
         float liveDayLight = cachedDayLight;
         spinAngle = worldTime * 0.18f;
-
         clearBuffersFast(cachedSkyColor);
 
-        float sinY = (float) Math.sin(yaw), cosY = (float) Math.cos(yaw);
-        float sinP = (float) Math.sin(pitch), cosP = (float) Math.cos(pitch);
-        float fov = sw * 0.85f;
+        camX = px; camY = eyeY; camZ = pz;
+        camSinY = (float) Math.sin(yaw); camCosY = (float) Math.cos(yaw);
+        camSinP = (float) Math.sin(pitch); camCosP = (float) Math.cos(pitch);
+        camFov = sw * 0.85f;
 
-        int W = WorldGen.W;
-        int H = WorldGen.H;
-        int D = WorldGen.D;
+        int W = WorldGen.W, H = WorldGen.H, D = WorldGen.D;
         int strideY = W * D;
-
         int maxR = Math.max(texDist, lodDist);
         int texDistSq = texDist * texDist;
 
@@ -702,11 +615,9 @@ public class Renderer3D {
         int y0 = Math.max(0, (int) eyeY - maxR), y1 = Math.min(H - 1, (int) eyeY + maxR);
         int z0 = Math.max(0, (int) pz - maxR), z1 = Math.min(D - 1, (int) pz + maxR);
 
-        // 1. Кэшированный Flood-Fill со штампом кадра и упакованной очередью
-        int solidMark = computeVisibleFloodFill(blocks, x0, y0, z0, x1, y1, z1, px, eyeY, pz, W, H, D, strideY);
+        int solidMark = computeVisibleFloodFill(blocks, x0, y0, z0, x1, y1, z1, W, D, strideY);
 
-        int spanW = x1 - x0 + 1;
-        int spanD = z1 - z0 + 1;
+        int spanW = x1 - x0 + 1, spanD = z1 - z0 + 1;
         int layerSize = spanW * spanD;
         if (lodGreedyStamp == null || lodGreedyStamp.length < layerSize) {
             lodGreedyStamp = new int[layerSize];
@@ -720,8 +631,8 @@ public class Renderer3D {
             greedyStampCur = 0;
         }
 
-        float lookX = sinY, lookZ = cosY;
-        float rightX = cosY, rightZ = -sinY;
+        float lookX = camSinY, lookZ = camCosY;
+        float rightX = camCosY, rightZ = -camSinY;
         float absP = Math.abs(pitch);
         float backLimit = -2.2f - absP * 6.0f;
         float sideMult = 1.25f + absP * 2.5f;
@@ -736,9 +647,7 @@ public class Renderer3D {
 
             for (int z = z0; z <= z1; z++) {
                 float dz = (z + 0.5f) - pz;
-                float dzLook = dz * lookZ;
-                float dzRight = dz * rightZ;
-                float dzSq = dz * dz;
+                float dzLook = dz * lookZ, dzRight = dz * rightZ, dzSq = dz * dz;
                 int zOff = (z - z0) * spanW;
                 int zWorldOff = yWorldOff + z * W;
                 boolean zInner = (z > 0 && z < D - 1);
@@ -761,103 +670,93 @@ public class Renderer3D {
                     boolean isLod = distSq > texDistSq;
                     int tb = getTexBlock(id);
 
-                    // Вода (18) и Лава (32): верх + боковые стенки на ступеньках и водопадах
                     if (id == 18 || id == 32) {
                         float topH = getFluidTopH(blocks, liqLvl, x, y, z, id);
                         float liqLight = (id == 32) ? 1.0f : liveDayLight;
-
                         if (getRawBlk(blocks, x, y + 1, z) != id && eyeY > y + topH) {
-                            if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, lodLitRGB[id][0], false, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], false, liqLight, false, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, lodLitRGB[id][0], false);
+                            else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], liqLight, false);
                         }
-
-                        if (pz < z) drawFluidSide(blocks, liqLvl, id, topH, y, x, z - 1, x + 1, z, x, z, isLod, 2, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        if (pz > z + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x, z + 1, x, z + 1, x + 1, z + 1, isLod, 3, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        if (px < x) drawFluidSide(blocks, liqLvl, id, topH, y, x - 1, z, x, z, x, z + 1, isLod, 4, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        if (px > x + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x + 1, z, x + 1, z + 1, x + 1, z, isLod, 5, 0.75f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (pz < z) drawFluidSide(blocks, liqLvl, id, topH, y, x, z - 1, x + 1, z, x, z, isLod, 2, 0.85f * liqLight);
+                        if (pz > z + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x, z + 1, x, z + 1, x + 1, z + 1, isLod, 3, 0.85f * liqLight);
+                        if (px < x) drawFluidSide(blocks, liqLvl, id, topH, y, x - 1, z, x, z, x, z + 1, isLod, 4, 0.75f * liqLight);
+                        if (px > x + 1) drawFluidSide(blocks, liqLvl, id, topH, y, x + 1, z, x + 1, z + 1, x + 1, z, isLod, 5, 0.75f * liqLight);
                         continue;
                     }
 
                     if ((id >= 40 && id <= 52) || (id >= 64 && id <= 69)) {
                         if (!isLod) {
                             int rot = (liqLvl != null && wIdx >= 0 && wIdx < liqLvl.length) ? (liqLvl[wIdx] & 3) : 0;
-                            drawSpecialBlock(blocks, id, x, y, z, rot, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            drawSpecialBlock(blocks, id, x, y, z, rot, liveDayLight);
                         }
                         continue;
                     }
 
                     boolean isInner = yInner && zInner && (x > 0 && x < W - 1);
 
-                    // Верхняя грань: Greedy Meshing со штампами без обнуления массива
                     if (checkTopFace && (isInner ? isTransparentOrSpecial(blocks[wIdx + strideY]) : (getBlk(blocks, x, y + 1, z) == 0))) {
                         if (!isLod) {
                             if (nearGreedyStamp[gIdx] != gStamp) {
-                                if (distSq > 6.25f && !isRotUV(id, 0) && id != 8 && id != 16 && id != 19 && id != 20 && !(id >= 33 && id <= 39) && !(id >= 70 && id <= 73)) {
+                                if (distSq > 6.25f && id != 8 && id != 16 && id != 19 && id != 20 && !(id >= 33 && id <= 39) && !(id >= 70 && id <= 73)) {
                                     int runW = 1;
-                                    while (runW < 4 && x + runW <= x1 && nearGreedyStamp[gIdx + runW] != gStamp && canMergeNearTop(blocks, x + runW, y, z, id, px, pz, texDistSq)) runW++;
+                                    while (runW < 4 && x + runW <= x1 && nearGreedyStamp[gIdx + runW] != gStamp && canMergeNearTop(blocks, x + runW, y, z, id, texDistSq)) runW++;
                                     int runD = 1;
                                     boolean canGrowZ = true;
                                     while (runD < 4 && z + runD <= z1 && canGrowZ) {
                                         int rowOff = (z + runD - z0) * spanW + (x - x0);
                                         for (int kx = 0; kx < runW; kx++) {
-                                            if (nearGreedyStamp[rowOff + kx] == gStamp || !canMergeNearTop(blocks, x + kx, y, z + runD, id, px, pz, texDistSq)) { canGrowZ = false; break; }
+                                            if (nearGreedyStamp[rowOff + kx] == gStamp || !canMergeNearTop(blocks, x + kx, y, z + runD, id, texDistSq)) { canGrowZ = false; break; }
                                         }
                                         if (canGrowZ) runD++;
                                     }
-                                    for (int kz = 0; kz < runD; kz++) {
-                                        int rowOff = (z + kz - z0) * spanW + (x - x0);
-                                        for (int kx = 0; kx < runW; kx++) nearGreedyStamp[rowOff + kx] = gStamp;
-                                    }
-                                    drawFaceTexTiled(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), liveDayLight, (float) runW, (float) runD, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                                    markStamp(nearGreedyStamp, gStamp, x0, z0, spanW, x, z, runW, runD);
+                                    drawFaceTexInternal(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), 0, liveDayLight, 0, runW * 8f, runD * 8f, true);
                                 } else {
-                                    drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), isRotUV(id, 0), liveDayLight, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                                    drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), liveDayLight, true);
                                 }
                             }
                         } else if (lodGreedyStamp[gIdx] != gStamp) {
                             int runW = 1;
-                            while (x + runW <= x1 && lodGreedyStamp[gIdx + runW] != gStamp && canMergeLodTop(blocks, x + runW, y, z, tb, px, pz, texDistSq)) runW++;
+                            while (x + runW <= x1 && lodGreedyStamp[gIdx + runW] != gStamp && canMergeLodTop(blocks, x + runW, y, z, tb, texDistSq)) runW++;
                             int runD = 1;
                             boolean canGrowZ = true;
                             while (z + runD <= z1 && canGrowZ) {
                                 int rowOff = (z + runD - z0) * spanW + (x - x0);
                                 for (int kx = 0; kx < runW; kx++) {
-                                    if (lodGreedyStamp[rowOff + kx] == gStamp || !canMergeLodTop(blocks, x + kx, y, z + runD, tb, px, pz, texDistSq)) { canGrowZ = false; break; }
+                                    if (lodGreedyStamp[rowOff + kx] == gStamp || !canMergeLodTop(blocks, x + kx, y, z + runD, tb, texDistSq)) { canGrowZ = false; break; }
                                 }
                                 if (canGrowZ) runD++;
                             }
-                            for (int kz = 0; kz < runD; kz++) {
-                                int rowOff = (z + kz - z0) * spanW + (x - x0);
-                                for (int kx = 0; kx < runW; kx++) lodGreedyStamp[rowOff + kx] = gStamp;
-                            }
-                            drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            markStamp(lodGreedyStamp, gStamp, x0, z0, spanW, x, z, runW, runD);
+                            drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], true);
                         }
                     }
 
                     if (checkBotFace && (isInner ? isTransparentOrSpecial(blocks[wIdx - strideY]) : (getBlk(blocks, x, y - 1, z) == 0))) {
-                        if (isLod) drawFaceLod(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][1], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 1), isRotUV(id, 1), 0.55f * liveDayLight, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][1], true);
+                        else drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 1), 0.55f * liveDayLight, true);
                     }
                     if (pz < z && (isInner ? isTransparentOrSpecial(blocks[wIdx - W]) : (getBlk(blocks, x, y, z - 1) == 0))) {
-                        if (isLod) drawFaceLod(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, lodLitRGB[tb][2], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, getFacePixels(id, 2), isRotUV(id, 2) ? 1 : 2, 0.82f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, lodLitRGB[tb][2], true);
+                        else drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, getFacePixels(id, 2), 2, 0.82f * liveDayLight, 0, 8f, 8f, true);
                     }
                     if (pz > z + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + W]) : (getBlk(blocks, x, y, z + 1) == 0))) {
-                        if (isLod) drawFaceLod(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, lodLitRGB[tb][3], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, getFacePixels(id, 3), isRotUV(id, 3) ? 1 : 2, 0.82f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, lodLitRGB[tb][3], true);
+                        else drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, getFacePixels(id, 3), 2, 0.82f * liveDayLight, 0, 8f, 8f, true);
                     }
                     if (px < x && (isInner ? isTransparentOrSpecial(blocks[wIdx - 1]) : (getBlk(blocks, x - 1, y, z) == 0))) {
-                        if (isLod) drawFaceLod(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, lodLitRGB[tb][4], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, getFacePixels(id, 4), isRotUV(id, 4) ? 1 : 2, 0.72f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, lodLitRGB[tb][4], true);
+                        else drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, getFacePixels(id, 4), 2, 0.72f * liveDayLight, 0, 8f, 8f, true);
                     }
                     if (px > x + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + 1]) : (getBlk(blocks, x + 1, y, z) == 0))) {
-                        if (isLod) drawFaceLod(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, lodLitRGB[tb][5], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, getFacePixels(id, 5), isRotUV(id, 5) ? 1 : 2, 0.72f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, lodLitRGB[tb][5], true);
+                        else drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, getFacePixels(id, 5), 2, 0.72f * liveDayLight, 0, 8f, 8f, true);
                     }
                 }
             }
         }
 
-        if (hitX != -1) drawBlockOutline(hitX, hitY, hitZ, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+        if (hitX != -1) drawBlockOutline(hitX, hitY, hitZ);
 
         int maxRSq = maxR * maxR;
         int dragonMaxRSq = 48 * 48;
@@ -870,7 +769,7 @@ public class Renderer3D {
             float mdSq = mdx * mdx + mdz * mdz;
             int limSq = (m.type == Mob.TYPE_DRAGON && dragonMaxRSq > maxRSq) ? dragonMaxRSq : maxRSq;
             if (mdSq <= limSq) {
-                drawMob(m, mdSq > texDistSq, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                drawMob(m, mdSq > texDistSq, liveDayLight);
                 if (m.type == Mob.TYPE_DRAGON && m.hp > 0) {
                     Mob nearC = null;
                     float nearDSq = 999999f;
@@ -883,35 +782,17 @@ public class Renderer3D {
                         }
                     }
                     if (nearC != null) {
-                        float x0w = nearC.x - px, y0w = (nearC.y + 0.5f) - eyeY, z0w = nearC.z - pz;
-                        float bx0 = x0w * cosY - z0w * sinY, bz0t = x0w * sinY + z0w * cosY;
-                        float by0 = y0w * cosP + bz0t * sinP, bz0 = -y0w * sinP + bz0t * cosP;
-
-                        float x1w = m.x - px, y1w = (m.y + m.height * 0.5f) - eyeY, z1w = m.z - pz;
-                        float bx1 = x1w * cosY - z1w * sinY, bz1t = x1w * sinY + z1w * cosY;
-                        float by1 = y1w * cosP + bz1t * sinP, bz1 = -y1w * sinP + bz1t * cosP;
-                        drawLine3DColor(bx0, by0, bz0, bx1, by1, bz1, fov, 0xFFE040FB);
+                        transformAndDrawLine(nearC.x, nearC.y + 0.5f, nearC.z, m.x, m.y + m.height * 0.5f, m.z, 0xFFE040FB);
                     }
                 }
             }
         }
 
-        int dropCount = drops.size();
-        for (int i = 0; i < dropCount; i++) {
-            drawDropSprite((Mob) drops.elementAt(i), px, eyeY, pz, sinY, cosY, sinP, cosP, fov, liveDayLight);
-        }
+        for (int i = 0; i < drops.size(); i++) drawDropSprite((Mob) drops.elementAt(i), liveDayLight);
 
-        int arrowCount = arrows.size();
-        for (int i = 0; i < arrowCount; i++) {
+        for (int i = 0; i < arrows.size(); i++) {
             Mob a = (Mob) arrows.elementAt(i);
-            float dx0 = a.x - px, dy0 = a.y - eyeY, dz0 = a.z - pz;
-            float rx0 = dx0 * cosY - dz0 * sinY, rz0t = dx0 * sinY + dz0 * cosY;
-            float ry0 = dy0 * cosP + rz0t * sinP, rz0 = -dy0 * sinP + rz0t * cosP;
-
-            float dx1 = (a.x - a.vx * 1.4f) - px, dy1 = (a.y - a.vy * 1.4f) - eyeY, dz1 = (a.z - a.vz * 1.4f) - pz;
-            float rx1 = dx1 * cosY - dz1 * sinY, rz1t = dx1 * sinY + dz1 * cosY;
-            float ry1 = dy1 * cosP + rz1t * sinP, rz1 = -dy1 * sinP + rz1t * cosP;
-            drawLine3D(rx0, ry0, rz0, rx1, ry1, rz1, fov);
+            transformAndDrawLine(a.x, a.y, a.z, a.x - a.vx * 1.4f, a.y - a.vy * 1.4f, a.z - a.vz * 1.4f, ALPHA_MASK);
         }
 
         if (headInWater) {
@@ -921,7 +802,7 @@ public class Renderer3D {
                 int gr = ((c >> 8) & 0xFF) >> 1;
                 int b = (((c & 0xFF) * 3) >> 2) + 64;
                 if (b > 255) b = 255;
-                screenBuf[i] = 0xFF000000 | (r << 16) | (gr << 8) | b;
+                screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
             }
         }
 
@@ -930,28 +811,19 @@ public class Renderer3D {
             int alpha = (pProg * 240) / 100;
             int invA = 256 - alpha;
             int pulse = (int) (Math.sin(portalTicks * 0.35f) * 18);
-            int pR, pG, pB;
-            if (portalType == 69) {
-                pR = 18 + (pulse >> 1);
-                pG = 10 + (pulse >> 2);
-                pB = 48 + pulse;
-            } else {
-                pR = 162 + pulse;
-                pG = 20;
-                pB = 224 + (pulse >> 1);
-            }
+            int pR = (portalType == 69) ? (18 + (pulse >> 1)) : (162 + pulse);
+            int pG = (portalType == 69) ? (10 + (pulse >> 2)) : 20;
+            int pB = (portalType == 69) ? (48 + pulse) : (224 + (pulse >> 1));
             if (pR < 0) pR = 0; else if (pR > 255) pR = 255;
             if (pG < 0) pG = 0; else if (pG > 255) pG = 255;
             if (pB < 0) pB = 0; else if (pB > 255) pB = 255;
-            int prA = pR * alpha;
-            int pgA = pG * alpha;
-            int pbA = pB * alpha;
+            int prA = pR * alpha, pgA = pG * alpha, pbA = pB * alpha;
             for (int i = 0; i < bufLen; i++) {
                 int c = screenBuf[i];
                 int r = ((((c >> 16) & 0xFF) * invA) + prA) >> 8;
                 int gr = ((((c >> 8) & 0xFF) * invA) + pgA) >> 8;
                 int b = (((c & 0xFF) * invA) + pbA) >> 8;
-                screenBuf[i] = 0xFF000000 | (r << 16) | (gr << 8) | b;
+                screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
             }
         }
 
@@ -965,14 +837,13 @@ public class Renderer3D {
         }
     }
 
-    private boolean canMergeNearTop(byte[] blocks, int x, int y, int z, byte targetId, float px, float pz, int texDistSq) {
-        byte id = blocks[(y * WorldGen.D + z) * WorldGen.W + x];
-        if (id != targetId) return false;
-        if (getBlk(blocks, x, y + 1, z) != 0) return false;
-        float dx = (x + 0.5f) - px, dz = (z + 0.5f) - pz;
+    private boolean canMergeNearTop(byte[] blocks, int x, int y, int z, byte targetId, int texDistSq) {
+        if (blocks[(y * WorldGen.D + z) * WorldGen.W + x] != targetId || getBlk(blocks, x, y + 1, z) != 0) return false;
+        float dx = (x + 0.5f) - camX, dz = (z + 0.5f) - camZ;
         float dSq = dx * dx + dz * dz;
         return dSq > 6.25f && dSq <= texDistSq;
     }
+
     private int getSpawnerMobType(int x, int y, int z) {
         if (currentSpawners != null) {
             for (int i = 0; i < currentSpawners.size(); i++) {
@@ -983,70 +854,48 @@ public class Renderer3D {
         return Mob.TYPE_BLAZE;
     }
 
-    private void drawMiniMobInSpawner(int mobType, float mx, float my, float mz, float angle,
-        float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+    private void drawMiniMobInSpawner(int mobType, float mx, float my, float mz, float angle) {
         if (mobType < 0 || mobType >= 10) mobType = Mob.TYPE_BLAZE;
-        float hw = 0.16f, hh = 0.42f;
-        if (mobType == Mob.TYPE_CHICKEN) { hw = 0.15f; hh = 0.22f; }
-        else if (mobType == Mob.TYPE_PIG) { hw = 0.19f; hh = 0.24f; }
-        else if (mobType == Mob.TYPE_MAGMA) { hw = 0.19f; hh = 0.36f; }
-        else if (mobType == Mob.TYPE_SKELETON) { hw = 0.13f; hh = 0.44f; }
-        else if (mobType == Mob.TYPE_ENDERMAN) { hw = 0.11f; hh = 0.48f; }
-        else if (mobType == Mob.TYPE_SPIDER) { hw = 0.24f; hh = 0.16f; }
-        else if (mobType == Mob.TYPE_CRYSTAL) { hw = 0.20f; hh = 0.40f; }
-        else if (mobType == Mob.TYPE_DRAGON) { hw = 0.24f; hh = 0.18f; }
+        float hw = SPAWNER_DIM[mobType * 2] * 0.01f;
+        float hh = SPAWNER_DIM[mobType * 2 + 1] * 0.01f;
         float s = (float) Math.sin(angle), c = (float) Math.cos(angle);
-        float rx1 = -hw * c - (-hw) * s, rz1 = -hw * s + (-hw) * c;
-        float rx2 =  hw * c - (-hw) * s, rz2 =  hw * s + (-hw) * c;
-        float rx3 =  hw * c -   hw  * s, rz3 =  hw * s +   hw  * c;
-        float rx4 = -hw * c -   hw  * s, rz4 = -hw * s +   hw  * c;
-
-        int[] topTex   = mobTexRGB[mobType][0];
-        int[] sideTex  = mobTexRGB[mobType][1];
-        int[] frontTex = mobTexRGB[mobType][2];
-        int[] backTex  = mobTexRGB[mobType][3];
-        drawFaceTexAlpha(mx + rx1, my + hh, mz + rz1, mx + rx2, my + hh, mz + rz2, mx + rx2, my, mz + rz2, mx + rx1, my, mz + rz1, frontTex, false, 1.0f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, backTex,  false, 0.9f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx1, my + hh, mz + rz1, mx + rx1, my, mz + rz1, mx + rx4, my, mz + rz4, sideTex,  false, 0.85f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx2, my + hh, mz + rz2, mx + rx3, my + hh, mz + rz3, mx + rx3, my, mz + rz3, mx + rx2, my, mz + rz2, sideTex,  false, 0.85f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx3, my + hh, mz + rz3, mx + rx2, my + hh, mz + rz2, mx + rx1, my + hh, mz + rz1, topTex, false, 1.0f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        float rx1 = -hw * c + hw * s, rz1 = -hw * s - hw * c;
+        float rx2 =  hw * c + hw * s, rz2 =  hw * s - hw * c;
+        float rx3 =  hw * c - hw * s, rz3 =  hw * s + hw * c;
+        float rx4 = -hw * c - hw * s, rz4 = -hw * s + hw * c;
+        int[][] mt = mobTexRGB[mobType];
+        drawFaceTexAlpha(mx + rx1, my + hh, mz + rz1, mx + rx2, my + hh, mz + rz2, mx + rx2, my, mz + rz2, mx + rx1, my, mz + rz1, mt[2], 1.0f, true);
+        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, mt[3], 0.9f, true);
+        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx1, my + hh, mz + rz1, mx + rx1, my, mz + rz1, mx + rx4, my, mz + rz4, mt[1], 0.85f, true);
+        drawFaceTexAlpha(mx + rx2, my + hh, mz + rz2, mx + rx3, my + hh, mz + rz3, mx + rx3, my, mz + rz3, mx + rx2, my, mz + rz2, mt[1], 0.85f, true);
+        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx3, my + hh, mz + rz3, mx + rx2, my + hh, mz + rz2, mx + rx1, my + hh, mz + rz1, mt[0], 1.0f, true);
     }
 
-    
-    private void drawMob(Mob m, boolean isLod, float light,
-                         float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        float hwFront = m.frontWidth * 0.5f;
-        float hwBack = m.width * 0.5f;
-        float hd = m.depth * 0.5f;
-        float h = m.height;
+    private void drawMob(Mob m, boolean isLod, float light) {
+        float hwFront = m.frontWidth * 0.5f, hwBack = m.width * 0.5f, hd = m.depth * 0.5f, h = m.height;
         if (m.type == Mob.TYPE_MAGMA) {
+            float sy = 1f, sxz = 1f;
             if (!m.onGround) {
-                if (m.vy > 0.05f) {
-                    h *= 1.18f; hwFront *= 0.90f; hwBack *= 0.90f; hd *= 0.90f;
-                } else if (m.vy < -0.10f) {
-                    h *= 1.08f; hwFront *= 0.95f; hwBack *= 0.95f; hd *= 0.95f;
-                }
+                if (m.vy > 0.05f) { sy = 1.18f; sxz = 0.90f; }
+                else if (m.vy < -0.10f) { sy = 1.08f; sxz = 0.95f; }
             } else if (m.jumpCooldown > 0 && m.jumpCooldown <= 4) {
-                h *= 0.78f; hwFront *= 1.13f; hwBack *= 1.13f; hd *= 1.13f;
+                sy = 0.78f; sxz = 1.13f;
             }
+            h *= sy; hwFront *= sxz; hwBack *= sxz; hd *= sxz;
         }
-        float sM = (float) Math.sin(m.yaw);
-        float cM = (float) Math.cos(m.yaw);
-
+        float sM = (float) Math.sin(m.yaw), cM = (float) Math.cos(m.yaw);
         float hcf = hwFront * cM, hsf = hwFront * sM;
         float hcb = hwBack * cM, hsb = hwBack * sM;
         float dc = hd * cM, ds = hd * sM;
         float mx = m.x, my = m.y, mz = m.z;
 
-        // Передние вершины (0,1,4,5) используют hwFront, задние (2,3,6,7) — hwBack (трапеция для дракона)
         mWx[0] = mx - hcf + ds; mWy[0] = my;     mWz[0] = mz + hsf + dc;
         mWx[1] = mx + hcf + ds; mWy[1] = my;     mWz[1] = mz - hsf + dc;
         mWx[2] = mx + hcb - ds; mWy[2] = my;     mWz[2] = mz - hsb - dc;
         mWx[3] = mx - hcb - ds; mWy[3] = my;     mWz[3] = mz + hsb - dc;
-        mWx[4] = mWx[0];        mWy[4] = my + h; mWz[4] = mWz[0];
-        mWx[5] = mWx[1];        mWy[5] = my + h; mWz[5] = mWz[1];
-        mWx[6] = mWx[2];        mWy[6] = my + h; mWz[6] = mWz[2];
-        mWx[7] = mWx[3];        mWy[7] = my + h; mWz[7] = mWz[3];
+        for (int i = 0; i < 4; i++) {
+            mWx[i + 4] = mWx[i]; mWy[i + 4] = my + h; mWz[i + 4] = mWz[i];
+        }
 
         boolean isHurt = m.hurtTicks > 0;
         int lastSlot = -1;
@@ -1056,13 +905,9 @@ public class Renderer3D {
             int slot = MOB_TEX_SLOT[f];
             if (isLod) {
                 int c = isHurt ? 0xFFFF3333 : mobTexRGB[m.type][slot][27];
-                int shInt = (int) (sh * 256);
-                int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                int b = ((c & 0xFF) * shInt) >> 8;
                 drawFaceLod(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
                             mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
-                            0xFF000000 | (r << 16) | (g << 8) | b, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                            shadeRGB(c, (int) (sh * 256)), true);
             } else {
                 int[] srcTex = mobTexRGB[m.type][slot];
                 int[] tex = srcTex;
@@ -1082,145 +927,89 @@ public class Renderer3D {
                             int row = ty << 3;
                             for (int tx = 0; tx < 8; tx++) {
                                 int c = srcTex[row + (7 - tx)];
-                                if (isHurt) {
-                                    int r = ((c >> 16) & 0xFF) + 120;
-                                    if (r > 255) r = 255;
-                                    int g = ((c >> 8) & 0xFF) >> 1;
-                                    int b = (c & 0xFF) >> 1;
-                                    c = 0xFF000000 | (r << 16) | (g << 8) | b;
-                                }
-                                tex[row + tx] = c;
+                                tex[row + tx] = isHurt ? tintHurt(c) : c;
                             }
                         }
                     }
                     lastSlot = -1;
                 } else if (isHurt) {
                     if (slot != lastSlot) {
-                        for (int i = 0; i < 64; i++) {
-                            int c = srcTex[i];
-                            int r = ((c >> 16) & 0xFF) + 120;
-                            if (r > 255) r = 255;
-                            int g = ((c >> 8) & 0xFF) >> 1;
-                            int b = (c & 0xFF) >> 1;
-                            mobTmpTex[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
-                        }
+                        for (int i = 0; i < 64; i++) mobTmpTex[i] = tintHurt(srcTex[i]);
                         lastSlot = slot;
                     }
                     tex = mobTmpTex;
                 }
                 drawFaceTexInternal(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
                                     mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
-                                    tex, (f >= 2) ? 2 : 0, sh, 0, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                                    tex, (f >= 2) ? 2 : 0, sh, 0, 8f, 8f, true);
             }
         }
     }
 
     private void upscale(int[] src, int rw, int rh, int[] dst, int fw, int fh, int scale) {
-        if (scale == 50) {
-            int maxFillX = (rw << 1);
+        if (scale == 50 || scale == 25) {
+            int shift = (scale == 50) ? 1 : 2;
+            int factor = 1 << shift;
+            int maxFillX = rw << shift;
             if (maxFillX > fw) maxFillX = fw;
             for (int sy = 0; sy < rh; sy++) {
-                int fy0 = sy << 1;
+                int fy0 = sy << shift;
                 if (fy0 >= fh) break;
-                int srcRow = sy * rw;
-                int dstRow = fy0 * fw;
-                int fx = 0;
+                int srcRow = sy * rw, dstRow = fy0 * fw, fx = 0;
                 for (int sx = 0; sx < rw && fx < fw; sx++) {
                     int c = src[srcRow + sx];
-                    dst[dstRow + fx++] = c;
-                    if (fx < fw) dst[dstRow + fx++] = c;
+                    for (int k = 0; k < factor && fx < fw; k++) dst[dstRow + fx++] = c;
                 }
                 if (maxFillX < fw) {
                     int lastC = dst[dstRow + maxFillX - 1];
                     while (fx < fw) dst[dstRow + fx++] = lastC;
                 }
-                if (fy0 + 1 < fh) {
-                    System.arraycopy(dst, dstRow, dst, dstRow + fw, fw);
-                }
-            }
-            int lastValidY = (rh << 1) - 1;
-            if (lastValidY < fh - 1) {
-                int srcOff = lastValidY * fw;
-                for (int fy = lastValidY + 1; fy < fh; fy++) {
-                    System.arraycopy(dst, srcOff, dst, fy * fw, fw);
-                }
-            }
-            return;
-        }
-        if (scale == 25) {
-            int maxFillX = (rw << 2);
-            if (maxFillX > fw) maxFillX = fw;
-            for (int sy = 0; sy < rh; sy++) {
-                int fy0 = sy << 2;
-                if (fy0 >= fh) break;
-                int srcRow = sy * rw;
-                int dstRow = fy0 * fw;
-                int fx = 0;
-                for (int sx = 0; sx < rw && fx < fw; sx++) {
-                    int c = src[srcRow + sx];
-                    dst[dstRow + fx++] = c;
-                    if (fx < fw) dst[dstRow + fx++] = c;
-                    if (fx < fw) dst[dstRow + fx++] = c;
-                    if (fx < fw) dst[dstRow + fx++] = c;
-                }
-                if (maxFillX < fw) {
-                    int lastC = dst[dstRow + maxFillX - 1];
-                    while (fx < fw) dst[dstRow + fx++] = lastC;
-                }
-                for (int r = 1; r < 4 && fy0 + r < fh; r++) {
+                for (int r = 1; r < factor && fy0 + r < fh; r++) {
                     System.arraycopy(dst, dstRow, dst, dstRow + r * fw, fw);
                 }
             }
-            int lastValidY = (rh << 2) - 1;
+            int lastValidY = (rh << shift) - 1;
             if (lastValidY < fh - 1) {
                 int srcOff = lastValidY * fw;
-                for (int fy = lastValidY + 1; fy < fh; fy++) {
-                    System.arraycopy(dst, srcOff, dst, fy * fw, fw);
-                }
+                for (int fy = lastValidY + 1; fy < fh; fy++) System.arraycopy(dst, srcOff, dst, fy * fw, fw);
             }
             return;
         }
         for (int fy = 0; fy < fh; fy++) {
-            int srcRow = ((fy * rh) / fh) * rw;
-            int dstRow = fy * fw;
+            int srcRow = ((fy * rh) / fh) * rw, dstRow = fy * fw;
             for (int fx = 0; fx < fw; fx++) dst[dstRow + fx] = src[srcRow + (fx * rw) / fw];
         }
     }
 
-    private void drawBlockOutline(int bx, int by, int bz, float ex, float ey, float ez,
-                                  float sinY, float cosY, float sinP, float cosP, float fov) {
+    private void drawBlockOutline(int bx, int by, int bz) {
         float e = 0.004f;
-        float x0 = bx - e - ex, y0 = by - e - ey, z0 = bz - e - ez;
-        float x1 = bx + 1 + e - ex, y1 = by + 1 + e - ey, z1 = bz + 1 + e - ez;
-
-        mWx[0] = x0; mWy[0] = y0; mWz[0] = z0;
-        mWx[1] = x1; mWy[1] = y0; mWz[1] = z0;
-        mWx[2] = x1; mWy[2] = y1; mWz[2] = z0;
-        mWx[3] = x0; mWy[3] = y1; mWz[3] = z0;
-        mWx[4] = x0; mWy[4] = y0; mWz[4] = z1;
-        mWx[5] = x1; mWy[5] = y0; mWz[5] = z1;
-        mWx[6] = x1; mWy[6] = y1; mWz[6] = z1;
-        mWx[7] = x0; mWy[7] = y1; mWz[7] = z1;
-
+        float x0 = bx - e - camX, y0 = by - e - camY, z0 = bz - e - camZ;
+        float x1 = bx + 1 + e - camX, y1 = by + 1 + e - camY, z1 = bz + 1 + e - camZ;
         for (int i = 0; i < 8; i++) {
-            float dx = mWx[i], dy = mWy[i], dz = mWz[i];
-            float tz1 = dx * sinY + dz * cosY;
-            oRx[i] = dx * cosY - dz * sinY;
-            oRy[i] = dy * cosP + tz1 * sinP;
-            oRz[i] = -dy * sinP + tz1 * cosP;
+            float dx = ((i == 1 || i == 2 || i == 5 || i == 6) ? x1 : x0);
+            float dy = (((i & 2) != 0) ? y1 : y0);
+            float dz = (((i & 4) != 0) ? z1 : z0);
+            float tz1 = dx * camSinY + dz * camCosY;
+            oRx[i] = dx * camCosY - dz * camSinY;
+            oRy[i] = dy * camCosP + tz1 * camSinP;
+            oRz[i] = -dy * camSinP + tz1 * camCosP;
         }
-
         for (int i = 0; i < 12; i++) {
             int a = OUTLINE_E0[i], b = OUTLINE_E1[i];
-            drawLine3D(oRx[a], oRy[a], oRz[a], oRx[b], oRy[b], oRz[b], fov);
+            drawLine3DColor(oRx[a], oRy[a], oRz[a], oRx[b], oRy[b], oRz[b], ALPHA_MASK);
         }
     }
 
-    private void drawLine3D(float x0, float y0, float z0, float x1, float y1, float z1, float fov) {
-        drawLine3DColor(x0, y0, z0, x1, y1, z1, fov, 0xFF000000);
+    private void transformAndDrawLine(float wx0, float wy0, float wz0, float wx1, float wy1, float wz1, int color) {
+        float dx0 = wx0 - camX, dy0 = wy0 - camY, dz0 = wz0 - camZ;
+        float rz0t = dx0 * camSinY + dz0 * camCosY;
+        float dx1 = wx1 - camX, dy1 = wy1 - camY, dz1 = wz1 - camZ;
+        float rz1t = dx1 * camSinY + dz1 * camCosY;
+        drawLine3DColor(dx0 * camCosY - dz0 * camSinY, dy0 * camCosP + rz0t * camSinP, -dy0 * camSinP + rz0t * camCosP,
+                        dx1 * camCosY - dz1 * camSinY, dy1 * camCosP + rz1t * camSinP, -dy1 * camSinP + rz1t * camCosP, color);
     }
 
-    private void drawLine3DColor(float x0, float y0, float z0, float x1, float y1, float z1, float fov, int color) {
+    private void drawLine3DColor(float x0, float y0, float z0, float x1, float y1, float z1, int color) {
         float nearZ = 0.15f;
         if (z0 < nearZ && z1 < nearZ) return;
         if (z0 < nearZ) {
@@ -1231,105 +1020,86 @@ public class Renderer3D {
             x1 += (x0 - x1) * t; y1 += (y0 - y1) * t; z1 = nearZ;
         }
         float iz0 = 1.0f / z0, iz1 = 1.0f / z1;
-        int sx0 = (int) (sw * 0.5f + x0 * fov * iz0);
-        int sy0 = (int) (sh * 0.5f - y0 * fov * iz0);
-        int sx1 = (int) (sw * 0.5f + x1 * fov * iz1);
-        int sy1 = (int) (sh * 0.5f - y1 * fov * iz1);
+        int sx0 = (int) (sw * 0.5f + x0 * camFov * iz0);
+        int sy0 = (int) (sh * 0.5f - y0 * camFov * iz0);
+        int sx1 = (int) (sw * 0.5f + x1 * camFov * iz1);
+        int sy1 = (int) (sh * 0.5f - y1 * camFov * iz1);
 
-        int dx = sx1 - sx0;
-        int dy = sy1 - sy0;
-        int adx = dx < 0 ? -dx : dx;
-        int ady = dy < 0 ? -dy : dy;
+        int dx = sx1 - sx0, dy = sy1 - sy0;
+        int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
         int steps = adx > ady ? adx : ady;
         if (steps == 0) return;
         if (steps > 400) steps = 400;
 
-        int iz0Fp = (int) (iz0 * 16777216f);
-        int iz1Fp = (int) (iz1 * 16777216f);
-        int xFp = sx0 << 12;
-        int yFp = sy0 << 12;
-        int dxFp = (dx << 12) / steps;
-        int dyFp = (dy << 12) / steps;
-        int dizFp = (iz1Fp - iz0Fp) / steps;
-        int izFp = iz0Fp;
+        int iz0Fp = (int) (iz0 * INV_Z_SCALE), iz1Fp = (int) (iz1 * INV_Z_SCALE);
+        int xFp = sx0 << 12, yFp = sy0 << 12;
+        int dxFp = (dx << 12) / steps, dyFp = (dy << 12) / steps;
+        int dizFp = (iz1Fp - iz0Fp) / steps, izFp = iz0Fp;
         for (int s = 0; s <= steps; s++) {
-            int px = xFp >> 12;
-            int py = yFp >> 12;
+            int px = xFp >> 12, py = yFp >> 12;
             if (px >= 0 && px < sw && py >= 0 && py < sh) {
                 int idx = py * sw + px;
                 if (izFp + 134217 >= invZBuf[idx]) screenBuf[idx] = color;
             }
-            xFp += dxFp;
-            yFp += dyFp;
-            izFp += dizFp;
+            xFp += dxFp; yFp += dyFp; izFp += dizFp;
         }
     }
 
-    private boolean canMergeLodTop(byte[] blocks, int x, int y, int z, int targetTb, float px, float pz, int texDistSq) {
+    private boolean canMergeLodTop(byte[] blocks, int x, int y, int z, int targetTb, int texDistSq) {
         byte id = blocks[(y * WorldGen.D + z) * WorldGen.W + x];
-        if (isTransparentOrSpecial(id) || getTexBlock(id) != targetTb) return false;
-        if (getBlk(blocks, x, y + 1, z) != 0) return false;
-        float dx = (x + 0.5f) - px, dz = (z + 0.5f) - pz;
+        if (isTransparentOrSpecial(id) || getTexBlock(id) != targetTb || getBlk(blocks, x, y + 1, z) != 0) return false;
+        float dx = (x + 0.5f) - camX, dz = (z + 0.5f) - camZ;
         return (dx * dx + dz * dz) > texDistSq;
     }
 
-    private void drawDropSprite(Mob d, float ex, float ey, float ez,
-                                float sinY, float cosY, float sinP, float cosP, float fov, float light) {
+    private void drawDropSprite(Mob d, float light) {
         boolean flyingEye = d.isFlyingEye;
         float bob = flyingEye ? 0f : (float) Math.sin(d.ageTicks * 0.2f) * 0.06f;
-        float dx = d.x - ex, dy = (d.y + (flyingEye ? 0f : 0.22f) + bob) - ey, dz = d.z - ez;
-        float rx = dx * cosY - dz * sinY;
-        float rz1 = dx * sinY + dz * cosY;
-        float ry = dy * cosP + rz1 * sinP;
-        float rz = -dy * sinP + rz1 * cosP;
+        float dx = d.x - camX, dy = (d.y + (flyingEye ? 0f : 0.22f) + bob) - camY, dz = d.z - camZ;
+        float rx = dx * camCosY - dz * camSinY;
+        float rz1 = dx * camSinY + dz * camCosY;
+        float ry = dy * camCosP + rz1 * camSinP;
+        float rz = -dy * camSinP + rz1 * camCosP;
         if (rz <= 0.2f) return;
 
         float invZ = 1.0f / rz;
-        int invZFp = (int) (invZ * 16777216f);
-        int cxScr = (int) (sw * 0.5f + rx * fov * invZ);
-        int cyScr = (int) (sh * 0.5f - ry * fov * invZ);
-        int size = (int) ((flyingEye ? 0.44f : 0.34f) * fov * invZ);
+        int invZFp = (int) (invZ * INV_Z_SCALE);
+        int cxScr = (int) (sw * 0.5f + rx * camFov * invZ);
+        int cyScr = (int) (sh * 0.5f - ry * camFov * invZ);
+        int size = (int) ((flyingEye ? 0.44f : 0.34f) * camFov * invZ);
         if (flyingEye) {
             if (size < 4) size = 4;
-        } else if (size < 3) {
-            return;
-        }
+        } else if (size < 3) return;
         if (size > 80) size = 80;
 
         int x0 = cxScr - size / 2, y0 = cyScr - size / 2;
-        int x1 = x0 + size, y1 = y0 + size;
-        int minX = Math.max(0, x0), maxX = Math.min(sw - 1, x1);
-        int minY = Math.max(0, y0), maxY = Math.min(sh - 1, y1);
+        int minX = Math.max(0, x0), maxX = Math.min(sw - 1, x0 + size);
+        int minY = Math.max(0, y0), maxY = Math.min(sh - 1, y0 + size);
         if (minX >= maxX || minY >= maxY) return;
 
         boolean isItem = (d.itemId >= ITEM_START);
-        boolean alphaDrop = isItem || (d.itemId >= 40 && d.itemId <= 51) || d.itemId == 64 || d.itemId == 65 || d.itemId == 66;
+        boolean alphaDrop = isItem || isAlphaBlock(d.itemId);
         int[] tex;
         if (isItem) {
             int idx = d.itemId - ITEM_START;
             if (idx < 0 || idx >= ITEM_COUNT) return;
             tex = itemTexRGB[idx][0];
         } else {
-            int iconFace = (d.itemId == 8 || d.itemId == 16 || d.itemId == 19 || d.itemId == 20 || (d.itemId >= 37 && d.itemId <= 39) || (d.itemId >= 70 && d.itemId <= 73)) ? 3
-                : ((d.itemId == 1 || d.itemId == 18 || d.itemId == 25 || d.itemId == 26 || d.itemId == 32 || (d.itemId >= 64 && d.itemId <= 69) || (d.itemId >= 40 && d.itemId <= 51 && d.itemId != 47 && d.itemId != 48 && d.itemId != 49)) ? 0 : 1);
-            tex = texRGB[d.itemId][iconFace];
+            tex = texRGB[d.itemId][getIconFace(d.itemId)];
         }
         int shInt = flyingEye ? 256 : (int) (light * 256);
         int stepFp = (8 << 12) / size;
-        int vStartFp = (minY - y0) * stepFp;
+        int vFp = (minY - y0) * stepFp;
         int uStartFp = (minX - x0) * stepFp;
 
         if (shInt >= 256 && !alphaDrop) {
-            int vFp = vStartFp;
             for (int py = minY; py < maxY; py++) {
-                int row = py * sw;
-                int tvOff = ((vFp >> 12) & 7) << 3;
-                int uFp = uStartFp;
+                int row = py * sw, tvOff = ((vFp >> 12) & 7) << 3, uFp = uStartFp;
                 for (int px = minX; px < maxX; px++) {
                     int idx = row + px;
                     if (invZFp > invZBuf[idx]) {
                         invZBuf[idx] = invZFp;
-                        screenBuf[idx] = 0xFF000000 | tex[tvOff | ((uFp >> 12) & 7)];
+                        screenBuf[idx] = ALPHA_MASK | tex[tvOff | ((uFp >> 12) & 7)];
                     }
                     uFp += stepFp;
                 }
@@ -1337,12 +1107,8 @@ public class Renderer3D {
             }
             return;
         }
-
-        int vFp = vStartFp;
         for (int py = minY; py < maxY; py++) {
-            int row = py * sw;
-            int tvOff = ((vFp >> 12) & 7) << 3;
-            int uFp = uStartFp;
+            int row = py * sw, tvOff = ((vFp >> 12) & 7) << 3, uFp = uStartFp;
             for (int px = minX; px < maxX; px++) {
                 int idx = row + px;
                 if (flyingEye || invZFp > invZBuf[idx]) {
@@ -1352,14 +1118,7 @@ public class Renderer3D {
                         continue;
                     }
                     if (invZFp > invZBuf[idx]) invZBuf[idx] = invZFp;
-                    if (shInt >= 256) {
-                        screenBuf[idx] = 0xFF000000 | c;
-                    } else {
-                        int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                        int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                        int b = ((c & 0xFF) * shInt) >> 8;
-                        screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
-                    }
+                    screenBuf[idx] = (shInt >= 256) ? (ALPHA_MASK | c) : shadeRGB(c, shInt);
                 }
                 uFp += stepFp;
             }
@@ -1368,44 +1127,54 @@ public class Renderer3D {
     }
 
     private byte getBlk(byte[] blocks, int x, int y, int z) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return 0;
+        if (!WorldGen.inBounds(x, y, z)) return 0;
         byte b = blocks[(y * WorldGen.D + z) * WorldGen.W + x];
         return isTransparentOrSpecial(b) ? 0 : b;
     }
+
     private byte getRawBlk(byte[] blocks, int x, int y, int z) {
-        if (x < 0 || x >= WorldGen.W || y < 0 || y >= WorldGen.H || z < 0 || z >= WorldGen.D) return 0;
+        if (!WorldGen.inBounds(x, y, z)) return 0;
         return blocks[(y * WorldGen.D + z) * WorldGen.W + x];
     }
+
     private float getFluidTopH(byte[] blocks, byte[] liqLvl, int x, int y, int z, byte id) {
         if (getRawBlk(blocks, x, y + 1, z) == id) return 1.0f;
         int idx = (y * WorldGen.D + z) * WorldGen.W + x;
         int lvl = (liqLvl != null && idx >= 0 && idx < liqLvl.length) ? (liqLvl[idx] & 0xFF) : 0;
         return (lvl == 0) ? 0.88f : Math.max(0.14f, 0.85f - lvl * 0.10f);
     }
-    
- 
-    private void drawFaceLod(float x0, float y0, float z0, float x1, float y1, float z1,
-                             float x2, float y2, float z2, float x3, float y3, float z3,
-                             int solidColor, boolean cullBackface, float ex, float ey, float ez,
-                             float sinY, float cosY, float sinP, float cosP, float fov) {
+
+    private int projectQuad(float x0, float y0, float z0, float x1, float y1, float z1,
+                            float x2, float y2, float z2, float x3, float y3, float z3, boolean withUV) {
         qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
         qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
         qwx[2] = x2; qwy[2] = y2; qwz[2] = z2;
         qwx[3] = x3; qwy[3] = y3; qwz[3] = z3;
         for (int i = 0; i < 4; i++) {
-            float dx = qwx[i] - ex, dy = qwy[i] - ey, dz = qwz[i] - ez;
-            float rx = dx * cosY - dz * sinY, rz1 = dx * sinY + dz * cosY;
-            cx[i] = rx; cy[i] = dy * cosP + rz1 * sinP; cz[i] = -dy * sinP + rz1 * cosP;
+            float dx = qwx[i] - camX, dy = qwy[i] - camY, dz = qwz[i] - camZ;
+            float rx = dx * camCosY - dz * camSinY, rz1 = dx * camSinY + dz * camCosY;
+            cx[i] = rx; cy[i] = dy * camCosP + rz1 * camSinP; cz[i] = -dy * camSinP + rz1 * camCosP;
         }
-        int n = clipNear(4, 0.15f, false);
-        if (n < 3) return;
+        int n = clipNear(4, 0.15f, withUV);
+        if (n < 3) return 0;
         float halfW = sw * 0.5f, halfH = sh * 0.5f;
         for (int i = 0; i < n; i++) {
             float inv = 1.0f / nz[i];
-            qIz[i] = (int) (inv * 16777216f);
-            qsX[i] = halfW + nx[i] * fov * inv;
-            qsY[i] = halfH - ny[i] * fov * inv;
+            qIz[i] = (int) (inv * INV_Z_SCALE);
+            if (withUV) {
+                qUz[i] = (int) (nu[i] * inv * UV_SCALE);
+                qVz[i] = (int) (nv[i] * inv * UV_SCALE);
+            }
+            qsX[i] = halfW + nx[i] * camFov * inv;
+            qsY[i] = halfH - ny[i] * camFov * inv;
         }
+        return n;
+    }
+
+    private void drawFaceLod(float x0, float y0, float z0, float x1, float y1, float z1,
+                             float x2, float y2, float z2, float x3, float y3, float z3,
+                             int solidColor, boolean cullBackface) {
+        int n = projectQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, false);
         for (int i = 1; i < n - 1; i++) {
             drawTriSolid(qsX[0], qsY[0], qIz[0], qsX[i], qsY[i], qIz[i], qsX[i + 1], qsY[i + 1], qIz[i + 1], solidColor, cullBackface);
         }
@@ -1413,40 +1182,21 @@ public class Renderer3D {
 
     private void drawFaceTex(float x0, float y0, float z0, float x1, float y1, float z1,
                              float x2, float y2, float z2, float x3, float y3, float z3,
-                             int[] tex, boolean rotUV, float shade, boolean cullBackface,
-                             float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV ? 1 : 0, shade, 0, 8f, 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-    }
-
-    private void drawFaceTexTiled(float x0, float y0, float z0, float x1, float y1, float z1,
-                                  float x2, float y2, float z2, float x3, float y3, float z3,
-                                  int[] tex, float shade, float tilesU, float tilesV, boolean cullBackface,
-                                  float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, 0, shade, 0, tilesU * 8f, tilesV * 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                             int[] tex, float shade, boolean cullBackface) {
+        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, 0, shade, 0, 8f, 8f, cullBackface);
     }
 
     private void drawFaceTexAlpha(float x0, float y0, float z0, float x1, float y1, float z1,
                                   float x2, float y2, float z2, float x3, float y3, float z3,
-                                  int[] tex, boolean rotUV, float shade, boolean cullBackface,
-                                  float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV ? 1 : 0, shade, 1, 8f, 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                                  int[] tex, float shade, boolean cullBackface) {
+        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, 0, shade, 1, 8f, 8f, cullBackface);
     }
 
     private void drawFaceTexInternal(float x0, float y0, float z0, float x1, float y1, float z1,
                                      float x2, float y2, float z2, float x3, float y3, float z3,
                                      int[] tex, int uvMode, float shade, int alphaMode, float maxU, float maxV,
-                                     boolean cullBackface,
-                                     float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
-        qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
-        qwx[2] = x2; qwy[2] = y2; qwz[2] = z2;
-        qwx[3] = x3; qwy[3] = y3; qwz[3] = z3;
-        if (uvMode == 1) {
-            cu[0] = 0f;   cv[0] = maxV;
-            cu[1] = 0f;   cv[1] = 0f;
-            cu[2] = maxU; cv[2] = 0f;
-            cu[3] = maxU; cv[3] = maxV;
-        } else if (uvMode == 2) {
+                                     boolean cullBackface) {
+        if (uvMode == 2) {
             cu[0] = 0f;   cv[0] = 0f;
             cu[1] = 0f;   cv[1] = maxV;
             cu[2] = maxU; cv[2] = maxV;
@@ -1457,23 +1207,7 @@ public class Renderer3D {
             cu[2] = maxU; cv[2] = maxV;
             cu[3] = 0f;   cv[3] = maxV;
         }
-
-        for (int i = 0; i < 4; i++) {
-            float dx = qwx[i] - ex, dy = qwy[i] - ey, dz = qwz[i] - ez;
-            float rx = dx * cosY - dz * sinY, rz1 = dx * sinY + dz * cosY;
-            cx[i] = rx; cy[i] = dy * cosP + rz1 * sinP; cz[i] = -dy * sinP + rz1 * cosP;
-        }
-        int n = clipNear(4, 0.15f, true);
-        if (n < 3) return;
-        float halfW = sw * 0.5f, halfH = sh * 0.5f;
-        for (int i = 0; i < n; i++) {
-            float inv = 1.0f / nz[i];
-            qIz[i] = (int) (inv * 16777216f);
-            qUz[i] = (int) (nu[i] * inv * 1048576f);
-            qVz[i] = (int) (nv[i] * inv * 1048576f);
-            qsX[i] = halfW + nx[i] * fov * inv;
-            qsY[i] = halfH - ny[i] * fov * inv;
-        }
+        int n = projectQuad(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, true);
         for (int i = 1; i < n - 1; i++) {
             drawTriTex(qsX[0], qsY[0], qIz[0], qUz[0], qVz[0],
                        qsX[i], qsY[i], qIz[i], qUz[i], qVz[i],
@@ -1484,8 +1218,7 @@ public class Renderer3D {
     private int clipNear(int count, float nearZ, boolean withUV) {
         int out = 0;
         for (int i = 0; i < count; i++) {
-            int j = i + 1;
-            if (j == count) j = 0;
+            int j = (i + 1 == count) ? 0 : (i + 1);
             boolean inI = cz[i] >= nearZ, inJ = cz[j] >= nearZ;
             if (inI) {
                 nx[out] = cx[i]; ny[out] = cy[i]; nz[out] = cz[i];
@@ -1507,18 +1240,12 @@ public class Renderer3D {
     private void drawTriSolid(float x0, float y0, int iz0,
                               float x1, float y1, int iz1,
                               float x2, float y2, int iz2, int solidColor, boolean cullBackface) {
-        float dx1 = x1 - x0, dy1 = y1 - y0;
-        float dx2 = x2 - x0, dy2 = y2 - y0;
+        float dx1 = x1 - x0, dy1 = y1 - y0, dx2 = x2 - x0, dy2 = y2 - y0;
         float area = dx1 * dy2 - dy1 * dx2;
-        if (cullBackface) {
-            if (area <= 0.5f) return;
-        } else {
-            if (area < 0.5f && area > -0.5f) return;
-        }
+        if (cullBackface ? (area <= 0.5f) : (area < 0.5f && area > -0.5f)) return;
         float invArea = 1.0f / area;
 
-        float d1iz = (float) (iz1 - iz0);
-        float d2iz = (float) (iz2 - iz0);
+        float d1iz = (float) (iz1 - iz0), d2iz = (float) (iz2 - iz0);
         float dizDxF = (d1iz * dy2 - d2iz * dy1) * invArea;
         float dizDyF = (d2iz * dx1 - d1iz * dx2) * invArea;
         int dizDx = (int) dizDxF;
@@ -1539,10 +1266,8 @@ public class Renderer3D {
         float dy02 = y2 - y0;
         if (dy02 < 0.0001f) return;
         float dxLong = (x2 - x0) / dy02;
-        float dy01 = y1 - y0;
-        float dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
-        float dy12 = y2 - y1;
-        float dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
+        float dy01 = y1 - y0, dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
+        float dy12 = y2 - y1, dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
 
         for (int scrY = yStart; scrY <= yEnd; scrY++) {
             float py = scrY + 0.5f;
@@ -1551,14 +1276,12 @@ public class Renderer3D {
             if (xa > xb) { t = xa; xa = xb; xb = t; }
             if (xa < 0f) xa = 0f;
             if (xb > sw) xb = sw;
-            int xStart = (int) (xa + 0.49999f);
-            int xEnd = (int) (xb + 0.49999f) - 1;
+            int xStart = (int) (xa + 0.49999f), xEnd = (int) (xb + 0.49999f) - 1;
             if (xStart > xEnd) continue;
             if (xEnd >= sw) xEnd = sw - 1;
 
             int iz = rIz0 + (int) (((xStart + 0.5f) - rx0) * dizDxF + (py - ry0) * dizDyF);
-            int idx = scrY * sw + xStart;
-            int endIdx = scrY * sw + xEnd;
+            int idx = scrY * sw + xStart, endIdx = scrY * sw + xEnd;
             while (idx <= endIdx) {
                 if (iz > invZBuf[idx]) {
                     invZBuf[idx] = iz;
@@ -1574,31 +1297,19 @@ public class Renderer3D {
                             float x1, float y1, int iz1, int uz1, int vz1,
                             float x2, float y2, int iz2, int uz2, int vz2,
                             int[] tex, float shade, int alphaMode, boolean cullBackface) {
-        float dx1 = x1 - x0, dy1 = y1 - y0;
-        float dx2 = x2 - x0, dy2 = y2 - y0;
+        float dx1 = x1 - x0, dy1 = y1 - y0, dx2 = x2 - x0, dy2 = y2 - y0;
         float area = dx1 * dy2 - dy1 * dx2;
-        if (cullBackface) {
-            if (area <= 0.5f) return;
-        } else {
-            if (area < 0.5f && area > -0.5f) return;
-        }
+        if (cullBackface ? (area <= 0.5f) : (area < 0.5f && area > -0.5f)) return;
         float invArea = 1.0f / area;
 
         float d1iz = (float) (iz1 - iz0), d2iz = (float) (iz2 - iz0);
         float d1uz = (float) (uz1 - uz0), d2uz = (float) (uz2 - uz0);
         float d1vz = (float) (vz1 - vz0), d2vz = (float) (vz2 - vz0);
 
-        float dizDxF = (d1iz * dy2 - d2iz * dy1) * invArea;
-        float dizDyF = (d2iz * dx1 - d1iz * dx2) * invArea;
-        float duzDxF = (d1uz * dy2 - d2uz * dy1) * invArea;
-        float duzDyF = (d2uz * dx1 - d1uz * dx2) * invArea;
-        float dvzDxF = (d1vz * dy2 - d2vz * dy1) * invArea;
-        float dvzDyF = (d2vz * dx1 - d1vz * dx2) * invArea;
-
-        int dizDx = (int) dizDxF;
-        int duzDx = (int) duzDxF;
-        int dvzDx = (int) dvzDxF;
-
+        float dizDxF = (d1iz * dy2 - d2iz * dy1) * invArea, dizDyF = (d2iz * dx1 - d1iz * dx2) * invArea;
+        float duzDxF = (d1uz * dy2 - d2uz * dy1) * invArea, duzDyF = (d2uz * dx1 - d1uz * dx2) * invArea;
+        float dvzDxF = (d1vz * dy2 - d2vz * dy1) * invArea, dvzDyF = (d2vz * dx1 - d1vz * dx2) * invArea;
+        int dizDx = (int) dizDxF, duzDx = (int) duzDxF, dvzDx = (int) dvzDxF;
         float rx0 = x0, ry0 = y0;
         int rIz0 = iz0, rUz0 = uz0, rVz0 = vz0;
         int shInt = (int) (shade * 256);
@@ -1617,11 +1328,8 @@ public class Renderer3D {
         float dy02 = y2 - y0;
         if (dy02 < 0.0001f) return;
         float dxLong = (x2 - x0) / dy02;
-        float dy01 = y1 - y0;
-        float dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
-        float dy12 = y2 - y1;
-        float dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
-
+        float dy01 = y1 - y0, dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
+        float dy12 = y2 - y1, dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
         boolean fastOpaque = (alphaMode == 0 && shInt >= 256);
 
         for (int scrY = yStart; scrY <= yEnd; scrY++) {
@@ -1631,71 +1339,47 @@ public class Renderer3D {
             if (xa > xb) { t = xa; xa = xb; xb = t; }
             if (xa < 0f) xa = 0f;
             if (xb > sw) xb = sw;
-            int xStart = (int) (xa + 0.49999f);
-            int xEnd = (int) (xb + 0.49999f) - 1;
+            int xStart = (int) (xa + 0.49999f), xEnd = (int) (xb + 0.49999f) - 1;
             if (xStart > xEnd) continue;
             if (xEnd >= sw) xEnd = sw - 1;
 
-            float fdx = (xStart + 0.5f) - rx0;
-            float fdy = py - ry0;
+            float fdx = (xStart + 0.5f) - rx0, fdy = py - ry0;
             int iz = rIz0 + (int) (fdx * dizDxF + fdy * dizDyF);
             int uz = rUz0 + (int) (fdx * duzDxF + fdy * duzDyF);
             int vz = rVz0 + (int) (fdx * dvzDxF + fdy * dvzDyF);
-
-            int idx = scrY * sw + xStart;
-            int rem = xEnd - xStart + 1;
-
+            int idx = scrY * sw + xStart, rem = xEnd - xStart + 1;
             int den0 = iz >> 12;
             if (den0 < 1) den0 = 1;
-            int u0 = (uz / den0) << 8;
-            int v0 = (vz / den0) << 8;
+            int u0 = (uz / den0) << 8, v0 = (vz / den0) << 8;
 
             while (rem > 0) {
-                int stepCnt;
-                int spanPixels;
-                int nextIz, nextUz, nextVz;
-                int u1, v1, duStep, dvStep;
-
+                int stepCnt, spanPixels, nextIz, nextUz, nextVz, u1, v1, duStep, dvStep;
                 if (rem == 1) {
-                    stepCnt = 1;
-                    spanPixels = 1;
+                    stepCnt = 1; spanPixels = 1;
                     nextIz = iz; nextUz = uz; nextVz = vz;
-                    u1 = u0; v1 = v0;
-                    duStep = 0; dvStep = 0;
+                    u1 = u0; v1 = v0; duStep = 0; dvStep = 0;
                 } else if (rem > 16) {
-                    stepCnt = 16;
-                    spanPixels = 16;
-                    nextIz = iz + (dizDx << 4);
-                    nextUz = uz + (duzDx << 4);
-                    nextVz = vz + (dvzDx << 4);
+                    stepCnt = 16; spanPixels = 16;
+                    nextIz = iz + (dizDx << 4); nextUz = uz + (duzDx << 4); nextVz = vz + (dvzDx << 4);
                     int den1 = nextIz >> 12;
                     if (den1 < 1) den1 = 1;
-                    u1 = (nextUz / den1) << 8;
-                    v1 = (nextVz / den1) << 8;
-                    duStep = (u1 - u0) >> 4;
-                    dvStep = (v1 - v0) >> 4;
+                    u1 = (nextUz / den1) << 8; v1 = (nextVz / den1) << 8;
+                    duStep = (u1 - u0) >> 4; dvStep = (v1 - v0) >> 4;
                 } else {
-                    stepCnt = rem - 1;
-                    spanPixels = rem;
-                    nextIz = iz + dizDx * stepCnt;
-                    nextUz = uz + duzDx * stepCnt;
-                    nextVz = vz + dvzDx * stepCnt;
+                    stepCnt = rem - 1; spanPixels = rem;
+                    nextIz = iz + dizDx * stepCnt; nextUz = uz + duzDx * stepCnt; nextVz = vz + dvzDx * stepCnt;
                     int den1 = nextIz >> 12;
                     if (den1 < 1) den1 = 1;
-                    u1 = (nextUz / den1) << 8;
-                    v1 = (nextVz / den1) << 8;
-                    duStep = (u1 - u0) / stepCnt;
-                    dvStep = (v1 - v0) / stepCnt;
+                    u1 = (nextUz / den1) << 8; v1 = (nextVz / den1) << 8;
+                    duStep = (u1 - u0) / stepCnt; dvStep = (v1 - v0) / stepCnt;
                 }
 
-                int curIz = iz;
-                int uFp = u0;
-                int vFp = v0;
+                int curIz = iz, uFp = u0, vFp = v0;
                 if (fastOpaque) {
                     for (int k = 0; k < spanPixels; k++) {
                         if (curIz > invZBuf[idx] && curIz > 16) {
                             invZBuf[idx] = curIz;
-                            screenBuf[idx] = 0xFF000000 | tex[((vFp >> 13) & 56) | ((uFp >> 16) & 7)];
+                            screenBuf[idx] = ALPHA_MASK | tex[((vFp >> 13) & 56) | ((uFp >> 16) & 7)];
                         }
                         uFp += duStep; vFp += dvStep; curIz += dizDx; idx++;
                     }
@@ -1708,19 +1392,11 @@ public class Renderer3D {
                                 continue;
                             }
                             invZBuf[idx] = curIz;
-                            if (shInt >= 256) {
-                                screenBuf[idx] = 0xFF000000 | c;
-                            } else {
-                                int r = (((c >> 16) & 0xFF) * shInt) >> 8;
-                                int g = (((c >> 8) & 0xFF) * shInt) >> 8;
-                                int b = ((c & 0xFF) * shInt) >> 8;
-                                screenBuf[idx] = 0xFF000000 | (r << 16) | (g << 8) | b;
-                            }
+                            screenBuf[idx] = (shInt >= 256) ? (ALPHA_MASK | c) : shadeRGB(c, shInt);
                         }
                         uFp += duStep; vFp += dvStep; curIz += dizDx; idx++;
                     }
                 }
-
                 rem -= spanPixels;
                 u0 = u1; v0 = v1;
                 iz = nextIz; uz = nextUz; vz = nextVz;
