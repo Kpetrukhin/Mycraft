@@ -198,6 +198,346 @@
     return out;
   };
 
+  // ---- CLDC 1.1: java.io.ByteArrayInputStream ----
+  function JByteArrayInputStream(buf) {
+    this._buf = buf || new Int8Array(0);
+    this._pos = 0;
+  }
+  JByteArrayInputStream.prototype.read = function () {
+    if (this._pos >= this._buf.length) return -1;
+    return this._buf[this._pos++] & 0xff;
+  };
+  JByteArrayInputStream.prototype.available = function () {
+    return Math.max(0, this._buf.length - this._pos);
+  };
+  JByteArrayInputStream.prototype.reset = function () {
+    this._pos = 0;
+  };
+  JByteArrayInputStream.prototype.close = function () {};
+
+  // ---- CLDC 1.1: monitor object (wait / notify) ----
+  function JObject() {
+    this._waiters = [];
+  }
+  JObject.prototype.wait = function () {
+    var self = this;
+    return new Promise(function (resolve) {
+      self._waiters.push(resolve);
+    });
+  };
+  JObject.prototype.notify = function () {
+    if (this._waiters.length > 0) {
+      var resolve = this._waiters.shift();
+      resolve();
+    }
+  };
+  JObject.prototype.notifyAll = function () {
+    while (this._waiters.length > 0) {
+      var resolve = this._waiters.shift();
+      resolve();
+    }
+  };
+  J.JObject = JObject;
+
+  // ---- MMAPI (JSR-135): javax.microedition.media.* with Web Audio 1-note MIDI synth ----
+  var audioCtx = null;
+  var noiseBuffer = null;
+
+  function ensureAudioCtx() {
+    var AC = (typeof window !== 'undefined') ? (window.AudioContext || window.webkitAudioContext) : null;
+    if (!AC) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AC();
+      } catch (e) {
+        return null;
+      }
+    }
+    if (audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch (e) {}
+    }
+    if (!noiseBuffer && audioCtx) {
+      var len = Math.floor(audioCtx.sampleRate * 0.6);
+      noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var data = noiseBuffer.getChannelData(0);
+      for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return audioCtx;
+  }
+  J.unlockAudio = ensureAudioCtx;
+
+  function midiNoteToFreq(note) {
+    return 440 * Math.pow(2, (note - 69) / 12);
+  }
+
+  function parseOneNoteMidi(buf) {
+    if (!buf || buf.length < 32) return null;
+    var statusProg = buf[23] & 0xff;
+    var ch = statusProg & 0x0f;
+    var instrument = buf[24] & 0x7f;
+    var note = buf[27] & 0x7f;
+    var vel = buf[28] & 0x7f;
+    var ticks = buf[29] & 0xff;
+    // 1 tick ~ 5.2ms at 120 BPM, 96 PPQ
+    var durSec = Math.max(0.025, (ticks * 0.0052));
+    return { isDrum: ch === 9, instrument: instrument, note: note, vel: vel / 127, durSec: durSec };
+  }
+
+  function JVolumeControl(player) {
+    this._player = player;
+    this._level = 80;
+  }
+  JVolumeControl.prototype.setLevel = function (level) {
+    this._level = Math.max(0, Math.min(100, level | 0));
+    if (this._player && this._player._gainNode && audioCtx) {
+      this._player._gainNode.gain.setValueAtTime((this._level / 100) * 0.35, audioCtx.currentTime);
+    }
+    return this._level;
+  };
+  JVolumeControl.prototype.getLevel = function () {
+    return this._level;
+  };
+
+  J.getResourceAsStream = function (path) {
+    if (!path) return null;
+    return { _resourcePath: String(path), _isResource: true };
+  };
+
+  function JPlayer(stream, mimeType) {
+    this._bytes = (stream && stream._buf) ? new Int8Array(stream._buf) : new Int8Array(0);
+    this._resourcePath = (stream && stream._isResource) ? stream._resourcePath : null;
+    this._startMicros = 0;
+    this._mimeType = mimeType;
+    this._volCtrl = new JVolumeControl(this);
+    this._nodes = [];
+    this._gainNode = null;
+    this._closed = false;
+  }
+  JPlayer.prototype.realize = function () {};
+  JPlayer.prototype.prefetch = function () {};
+  JPlayer.prototype.setMediaTime = function (micros) {
+    this._startMicros = Number(micros) || 0;
+    return this._startMicros;
+  };
+  JPlayer.prototype.getControl = function (name) {
+    if (String(name).indexOf('VolumeControl') !== -1) return this._volCtrl;
+    return null;
+  };
+  JPlayer.prototype._playAmrFallback = function (ctx, now, volScale) {
+    var path = (this._resourcePath || '').toLowerCase();
+    var masterGain = ctx.createGain();
+    masterGain.connect(ctx.destination);
+    this._gainNode = masterGain;
+
+    if (path.indexOf('chicken') !== -1 && this._startMicros >= 100000) {
+      // SND_DOOR: wooden creak / latch click
+      var dDur = 0.14;
+      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.9), now);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + dDur);
+      var dOsc = ctx.createOscillator();
+      dOsc.type = 'triangle';
+      dOsc.frequency.setValueAtTime(210, now);
+      dOsc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
+      dOsc.frequency.exponentialRampToValueAtTime(165, now + dDur);
+      dOsc.connect(masterGain);
+      dOsc.start(now);
+      dOsc.stop(now + dDur + 0.02);
+      this._nodes.push(dOsc);
+      return;
+    }
+
+    if (path.indexOf('chicken') !== -1) {
+      // SND_CHICKEN: short high cluck
+      var cDur = 0.09;
+      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.75), now);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + cDur + 0.04);
+      var cOsc = ctx.createOscillator();
+      cOsc.type = 'triangle';
+      cOsc.frequency.setValueAtTime(980, now);
+      cOsc.frequency.exponentialRampToValueAtTime(620, now + cDur);
+      cOsc.connect(masterGain);
+      cOsc.start(now);
+      cOsc.stop(now + cDur + 0.05);
+      this._nodes.push(cOsc);
+      return;
+    }
+
+    if (path.indexOf('pig') !== -1) {
+      // SND_PIG: low oink
+      var pDur = 0.16;
+      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.8), now);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + pDur + 0.04);
+      var pOsc = ctx.createOscillator();
+      var pFilter = ctx.createBiquadFilter();
+      pFilter.type = 'lowpass';
+      pFilter.frequency.setValueAtTime(360, now);
+      pOsc.type = 'sawtooth';
+      pOsc.frequency.setValueAtTime(98, now);
+      pOsc.frequency.exponentialRampToValueAtTime(155, now + pDur * 0.55);
+      pOsc.frequency.exponentialRampToValueAtTime(86, now + pDur);
+      pOsc.connect(pFilter);
+      pFilter.connect(masterGain);
+      pOsc.start(now);
+      pOsc.stop(now + pDur + 0.05);
+      this._nodes.push(pOsc);
+      return;
+    }
+
+    if (path.indexOf('zonbie') !== -1 || path.indexOf('zombie') !== -1) {
+      // SND_ZOMBIE: low groan
+      var zDur = 0.34;
+      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.78), now);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + zDur + 0.05);
+      var zOsc = ctx.createOscillator();
+      var zFilter = ctx.createBiquadFilter();
+      zFilter.type = 'lowpass';
+      zFilter.frequency.setValueAtTime(300, now);
+      zOsc.type = 'sawtooth';
+      zOsc.frequency.setValueAtTime(72, now);
+      zOsc.frequency.exponentialRampToValueAtTime(52, now + zDur);
+      zOsc.connect(zFilter);
+      zFilter.connect(masterGain);
+      zOsc.start(now);
+      zOsc.stop(now + zDur + 0.06);
+      this._nodes.push(zOsc);
+      return;
+    }
+  };
+  JPlayer.prototype.start = function () {
+    if (this._closed) return;
+    var ctx = ensureAudioCtx();
+    if (!ctx) return;
+    if (this._mimeType === 'audio/amr') {
+      this._playAmrFallback(ctx, ctx.currentTime, (this._volCtrl._level / 100) * 0.35);
+      return;
+    }
+    var parsed = parseOneNoteMidi(this._bytes);
+    if (!parsed) return;
+
+    var now = ctx.currentTime;
+    var dur = parsed.durSec;
+    var masterGain = ctx.createGain();
+    var volScale = (this._volCtrl._level / 100) * parsed.vel * 0.35;
+    masterGain.gain.setValueAtTime(Math.max(0.0001, volScale), now);
+    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.04);
+    masterGain.connect(ctx.destination);
+    this._gainNode = masterGain;
+
+    if (parsed.isDrum) {
+      if (parsed.note === 36) {
+        // Bass Drum (hit)
+        var osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + dur + 0.03);
+        osc.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+        this._nodes.push(osc);
+      } else {
+        // Filtered noise (step / break / eat)
+        var src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        var filter = ctx.createBiquadFilter();
+        if (parsed.note >= 42) {
+          filter.type = 'highpass';
+          filter.frequency.setValueAtTime(2400, now);
+        } else if (parsed.note >= 39) {
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(520 + (parsed.note - 39) * 140, now);
+          filter.Q.setValueAtTime(1.4, now);
+        } else {
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1100 + (parsed.note - 37) * 220, now);
+        }
+        src.connect(filter);
+        filter.connect(masterGain);
+        src.start(now);
+        src.stop(now + dur + 0.03);
+        this._nodes.push(src);
+      }
+    } else if (parsed.instrument === 122) {
+      // Seashore (splash / swim)
+      var isSwim = parsed.note < 55;
+      var splashSrc = ctx.createBufferSource();
+      splashSrc.buffer = noiseBuffer;
+      var sFilter = ctx.createBiquadFilter();
+      sFilter.type = 'bandpass';
+      sFilter.frequency.setValueAtTime(isSwim ? (420 + (parsed.note - 48) * 60) : (900 + (parsed.note - 55) * 90), now);
+      sFilter.frequency.exponentialRampToValueAtTime(isSwim ? 180 : 320, now + dur + 0.06);
+      sFilter.Q.setValueAtTime(isSwim ? 1.1 : 0.7, now);
+      splashSrc.connect(sFilter);
+      sFilter.connect(masterGain);
+      splashSrc.start(now);
+      splashSrc.stop(now + dur + 0.08);
+      this._nodes.push(splashSrc);
+    } else {
+      var freq = midiNoteToFreq(parsed.note);
+      var mOsc = ctx.createOscillator();
+      if (parsed.instrument === 81) {
+        // Sawtooth: longer pitch-dropping groan for zombie, short sharp tone for hurt
+        mOsc.type = 'sawtooth';
+        mOsc.frequency.setValueAtTime(freq, now);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * (dur > 0.12 ? 0.78 : 0.65), now + dur);
+      } else if (parsed.instrument === 105) {
+        // Banjo / Plucked: chicken cluck
+        mOsc.type = 'triangle';
+        mOsc.frequency.setValueAtTime(freq * 1.25, now);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * 0.85, now + dur);
+      } else if (parsed.instrument === 58) {
+        // Tuba / Low Brass: pig oink
+        mOsc.type = 'sawtooth';
+        var oinkFilter = ctx.createBiquadFilter();
+        oinkFilter.type = 'lowpass';
+        oinkFilter.frequency.setValueAtTime(340, now);
+        mOsc.frequency.setValueAtTime(freq * 0.9, now);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * 1.35, now + dur * 0.55);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * 0.82, now + dur);
+        mOsc.connect(oinkFilter);
+        oinkFilter.connect(masterGain);
+        mOsc.start(now);
+        mOsc.stop(now + dur + 0.05);
+        this._nodes.push(mOsc);
+        return;
+      } else if (parsed.instrument === 88) {
+        mOsc.type = 'triangle';
+        mOsc.frequency.setValueAtTime(freq, now);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * 1.5, now + dur);
+      } else if (parsed.instrument === 115) {
+        mOsc.type = 'triangle';
+        mOsc.frequency.setValueAtTime(freq * 1.15, now);
+        mOsc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + dur);
+      } else {
+        mOsc.type = 'sine';
+        mOsc.frequency.setValueAtTime(freq, now);
+      }
+      mOsc.connect(masterGain);
+      mOsc.start(now);
+      mOsc.stop(now + dur + 0.06);
+      this._nodes.push(mOsc);
+    }
+  };
+  JPlayer.prototype.stop = function () {
+    for (var i = 0; i < this._nodes.length; i++) {
+      try { this._nodes[i].stop(); } catch (e) {}
+    }
+    this._nodes.length = 0;
+  };
+  JPlayer.prototype.close = function () {
+    this._closed = true;
+    this.stop();
+    if (this._gainNode) {
+      try { this._gainNode.disconnect(); } catch (e) {}
+      this._gainNode = null;
+    }
+  };
+
+  var JManager = {
+    createPlayer: function (stream, type) {
+      return new JPlayer(stream, type);
+    }
+  };
+
   // ---- java.lang.Thread ----
   function JThread(target) {
     this._target = target;
@@ -819,6 +1159,10 @@
     Hashtable: JHashtable,
     Random: JRandom,
     ByteArrayOutputStream: JByteArrayOutputStream,
+    ByteArrayInputStream: JByteArrayInputStream,
+    Manager: JManager,
+    Player: JPlayer,
+    VolumeControl: JVolumeControl,
     Thread: JThread,
     RecordStore: JRecordStore,
     RecordStoreFullException: JRecordStoreFullException,

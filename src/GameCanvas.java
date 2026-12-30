@@ -23,7 +23,12 @@ public class GameCanvas extends Canvas implements Runnable {
     private int liquidTickCounter = 0;
  
 
-    public boolean soundOn = false;
+    public boolean soundOn = true;
+    private long lastStepSoundTime = 0L;
+    private long lastDigSoundTime = 0L;
+    private long lastSwimSoundTime = 0L;
+    private long lastMobAmbientSoundTime = 0L;
+    private boolean wasInLiquid = false;
     public boolean showFps = true;
     public int resScale = 25;
     public int hudSize = 100;
@@ -165,6 +170,10 @@ public class GameCanvas extends Canvas implements Runnable {
         MenuUI.bgTile = this.renderer.menuBgTile;
         MenuUI.loadLanguage();
         setFullScreenMode(true);
+    }
+
+    protected void hideNotify() {
+        if (SoundManager.ENABLE_SOUND) SoundManager.stop();
     }
 
     public void setGameMode(boolean creative) {
@@ -797,6 +806,7 @@ public class GameCanvas extends Canvas implements Runnable {
         int finalDmg = Math.max(1, rawDmg - (rawDmg * def) / 25);
         hp = Math.max(0, hp - finalDmg);
         if (hp == 0) {
+            SoundManager.play(SoundManager.SND_PORTAL);
             burnTicks = 0;
             k1 = k2 = k4 = k5 = k6 = k8 = k0 = false;
             kUp = kDown = kLeft = kRight = false;
@@ -805,6 +815,8 @@ public class GameCanvas extends Canvas implements Runnable {
             }
             savePlayerState();
             state = ST_DEAD;
+        } else {
+            SoundManager.play(SoundManager.SND_HURT);
         }
     }
 
@@ -946,6 +958,13 @@ public class GameCanvas extends Canvas implements Runnable {
         }
 
         boolean inWater = isPlayerInWater();
+        boolean inLiquidNow = inWater || (feetB == 32);
+        if (SoundManager.ENABLE_SOUND) {
+            if (inLiquidNow && !wasInLiquid) {
+                SoundManager.play(SoundManager.SND_SPLASH);
+            }
+            wasInLiquid = inLiquidNow;
+        }
         boolean inCobweb = (feetB == 66 || getBlock(pbx, (int) Math.floor(py + 1.0f), pbz) == 66);
         boolean onLadder = (feetB == 50 || getBlock(pbx, (int) Math.floor(py + 1.0f), pbz) == 50);
         float sin = (float) Math.sin(yaw), cos = (float) Math.cos(yaw);
@@ -957,11 +976,28 @@ public class GameCanvas extends Canvas implements Runnable {
         if (k4) { dx -= cos * spd; dz += sin * spd; }
         if (k6) { dx += cos * spd; dz -= sin * spd; }
 
+        float oldPx = px, oldPz = pz;
         if (!collides(px + dx, py, pz)) {
             if (!crouching || !onGround || inWater || isFlying || hasSupport(px + dx, py, pz)) px += dx;
         }
         if (!collides(px, py, pz + dz)) {
             if (!crouching || !onGround || inWater || isFlying || hasSupport(px, py, pz + dz)) pz += dz;
+        }
+        if (SoundManager.ENABLE_SOUND) {
+            boolean movedHoriz = (px != oldPx || pz != oldPz);
+            long moveNow = System.currentTimeMillis();
+            if (movedHoriz && onGround && !isFlying && !inLiquidNow) {
+                long stepGap = crouching ? 450L : 380L;
+                if (moveNow - lastStepSoundTime >= stepGap) {
+                    lastStepSoundTime = moveNow;
+                    SoundManager.play(SoundManager.SND_STEP);
+                }
+            } else if (inWater && (movedHoriz || k8)) {
+                if (moveNow - lastSwimSoundTime >= 470L) {
+                    lastSwimSoundTime = moveNow;
+                    SoundManager.play(SoundManager.SND_SWIM);
+                }
+            }
         }
 
                 if (isFlying) {
@@ -1060,6 +1096,7 @@ public class GameCanvas extends Canvas implements Runnable {
             breakTicks++;
             if (breakTicks >= breakMaxTicks) {
                 setBlock(hitX, hitY, hitZ, (byte) 0);
+                if (targetBlk != 0) SoundManager.play(SoundManager.SND_BREAK);
                 settleSandColumn(hitX, hitY + 1, hitZ);
                 if (!isCreative && targetBlk != 0) {
                     int dropId = getItemDropForBlock(targetBlk);
@@ -1077,6 +1114,12 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
                 breakTicks = 0;
                 targetX = -1;
+            } else if (SoundManager.ENABLE_SOUND && targetBlk != 0) {
+                long digNow = System.currentTimeMillis();
+                if (digNow - lastDigSoundTime >= 220L) {
+                    lastDigSoundTime = digNow;
+                    SoundManager.play(SoundManager.SND_DIG);
+                }
             }
         } else {
             breakTicks = 0;
@@ -1099,6 +1142,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 endDragonDefeated = true;
                 setEndReturnPortalLit(true);
             }
+            SoundManager.play(SoundManager.SND_PORTAL);
             MenuUI.showMsg(MenuUI.MSG_DRAGON_DEFEATED);
             return;
         }
@@ -1152,6 +1196,12 @@ public class GameCanvas extends Canvas implements Runnable {
             for (int i = mobs.size() - 1; i >= 0; i--) {
                 Mob m = (Mob) mobs.elementAt(i);
                 if (hitsMob(m, rx, ry, rz)) {
+                    if (SoundManager.ENABLE_SOUND) {
+                        if (m.type == Mob.TYPE_CHICKEN) SoundManager.play(SoundManager.SND_CHICKEN, 2);
+                        else if (m.type == Mob.TYPE_PIG) SoundManager.play(SoundManager.SND_PIG, 2);
+                        else if (m.type == Mob.TYPE_ZOMBIE) SoundManager.play(SoundManager.SND_ZOMBIE, 2);
+                        else SoundManager.play(SoundManager.SND_HIT);
+                    }
                     if (m.type == Mob.TYPE_CRYSTAL) {
                         // Кристалл: 1 HP, не взрывается, не отталкивает и не наносит урон
                         mobs.removeElementAt(i);
@@ -1391,6 +1441,9 @@ public class GameCanvas extends Canvas implements Runnable {
                         if (burnTick) {
                             m.hp -= 2;
                             m.hurtTicks = 4;
+                            if (SoundManager.ENABLE_SOUND && m.type == Mob.TYPE_ZOMBIE && rnd.nextInt(2) == 0) {
+                                SoundManager.play(SoundManager.SND_ZOMBIE, 2);
+                            }
                             if (m.hp <= 0) { mobs.removeElementAt(i); i--; continue; }
                         }
                         if (m.waitTicks <= 0) {
@@ -1484,7 +1537,31 @@ public class GameCanvas extends Canvas implements Runnable {
             }
 
             float pdx = m.x - px, pdz = m.z - pz;
-            if (pdx * pdx + pdz * pdz > activeDistSq) continue;
+            float pDistSq = pdx * pdx + pdz * pdz;
+            if (pDistSq > activeDistSq) continue;
+
+            if (SoundManager.ENABLE_SOUND) {
+                int mType = m.type;
+                if ((mType == Mob.TYPE_CHICKEN || mType == Mob.TYPE_PIG) && pDistSq <= 64f) {
+                    int chance = (mType == Mob.TYPE_CHICKEN) ? 120 : 140;
+                    if (rnd.nextInt(chance) == 0) {
+                        long ambNow = System.currentTimeMillis();
+                        if (ambNow - lastMobAmbientSoundTime >= 1500L) {
+                            lastMobAmbientSoundTime = ambNow;
+                            SoundManager.play(mType == Mob.TYPE_CHICKEN ? SoundManager.SND_CHICKEN : SoundManager.SND_PIG);
+                        }
+                    }
+                } else if (mType == Mob.TYPE_ZOMBIE && pDistSq <= 81f) {
+                    int zChance = (pDistSq <= 25f) ? 75 : 130;
+                    if (rnd.nextInt(zChance) == 0) {
+                        long ambNow = System.currentTimeMillis();
+                        if (ambNow - lastMobAmbientSoundTime >= 1500L) {
+                            lastMobAmbientSoundTime = ambNow;
+                            SoundManager.play(SoundManager.SND_ZOMBIE);
+                        }
+                    }
+                }
+            }
 
             boolean mobInWeb = (!isSpider) && (getBlock((int) Math.floor(m.x), (int) Math.floor(m.y + 0.2f), (int) Math.floor(m.z)) == 66);
 
@@ -1766,9 +1843,16 @@ public class GameCanvas extends Canvas implements Runnable {
                             break;
                         }
                         if (m.type == Mob.TYPE_CRYSTAL) {
+                            SoundManager.play(SoundManager.SND_HIT);
                             mobs.removeElementAt(j);
                             arrows.removeElementAt(i);
                             break;
+                        }
+                        if (SoundManager.ENABLE_SOUND) {
+                            if (m.type == Mob.TYPE_CHICKEN) SoundManager.play(SoundManager.SND_CHICKEN, 2);
+                            else if (m.type == Mob.TYPE_PIG) SoundManager.play(SoundManager.SND_PIG, 2);
+                            else if (m.type == Mob.TYPE_ZOMBIE) SoundManager.play(SoundManager.SND_ZOMBIE, 2);
+                            else SoundManager.play(SoundManager.SND_HIT);
                         }
                         m.hp -= 6;
                         m.hurtTicks = 5;
@@ -2276,6 +2360,8 @@ public class GameCanvas extends Canvas implements Runnable {
         breakTicks = 0;
         targetX = -1;
         burnTicks = 0;
+        if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
+        SoundManager.play(SoundManager.SND_PORTAL);
     }
 
     private boolean trySpawnEndermanNear(float minDist, float maxDist, boolean isNether) {
@@ -2496,6 +2582,8 @@ public class GameCanvas extends Canvas implements Runnable {
         breakTicks = 0;
         targetX = -1;
         burnTicks = 0;
+        if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
+        SoundManager.play(SoundManager.SND_PORTAL);
     }
 
     private int getMobTypeFromEgg(int item) {
@@ -2674,7 +2762,9 @@ public class GameCanvas extends Canvas implements Runnable {
                 g.setFont(Font.getDefaultFont());
             }
         } else if (state == ST_SETTINGS) {
-            MenuUI.drawSettings(g, sw, sh, soundOn, showFps, resScale, hudSize, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
+            boolean curSound = false;
+            if (SoundManager.ENABLE_SOUND) curSound = SoundManager.enabled;
+            MenuUI.drawSettings(g, sw, sh, curSound, showFps, resScale, hudSize, renderDist, lodDist, camTapMode, cheatsEnabled, settingsFromPause, settingsIdx);
         } else if (state == ST_CHEATS) {
             MenuUI.drawCheatsMenu(g, sw, sh, worldTime, isCreative, cheatsIdx);
         } else if (state == ST_GAMERULES) {
@@ -2726,7 +2816,7 @@ public class GameCanvas extends Canvas implements Runnable {
         boolean isRightSoft = (keyCode == -7);
 
         if (state == ST_GAME) {
-            if (isRightSoft) { state = ST_CHAT; return; }
+            if (isRightSoft) { SoundManager.play(SoundManager.SND_CLICK); state = ST_CHAT; return; }
             if (keyCode == KEY_NUM1) {
                 k1 = true;
                 return;
@@ -2739,13 +2829,13 @@ public class GameCanvas extends Canvas implements Runnable {
 
                 if ((!crouching || emptyHand) && hitX != -1) {
                     byte targetB = getBlock(hitX, hitY, hitZ);
-                    if (targetB == 49 || targetB == 52) { setBlock(hitX, hitY, hitZ, (byte) (targetB == 49 ? 52 : 49)); return; }
+                    if (targetB == 49 || targetB == 52) { setBlock(hitX, hitY, hitZ, (byte) (targetB == 49 ? 52 : 49)); if (SoundManager.ENABLE_SOUND) SoundManager.play(SoundManager.SND_DOOR); return; }
                     byte belowB = getBlock(hitX, hitY - 1, hitZ);
-                    if (belowB == 49 || belowB == 52) { setBlock(hitX, hitY - 1, hitZ, (byte) (belowB == 49 ? 52 : 49)); return; }
-                    if (targetB == 16) { wbCursor = 0; menuSlot = 5 + selectedSlot; state = ST_WORKBENCH; return; }
+                    if (belowB == 49 || belowB == 52) { setBlock(hitX, hitY - 1, hitZ, (byte) (belowB == 49 ? 52 : 49)); if (SoundManager.ENABLE_SOUND) SoundManager.play(SoundManager.SND_DOOR); return; }
+                    if (targetB == 16) { wbCursor = 0; menuSlot = 5 + selectedSlot; SoundManager.play(SoundManager.SND_CLICK); state = ST_WORKBENCH; return; }
                     if (targetB == 8 || targetB == 20 || (targetB >= 70 && targetB <= 72) || (targetB >= 33 && targetB <= 36)) {
- furnX = hitX; furnY = hitY; furnZ = hitZ; furnCursor = 0; menuSlot = 5 + selectedSlot; state = ST_FURNACE; return; }
-                    if (targetB == 19 || (targetB >= 37 && targetB <= 39) || targetB == 73) { openChestAt(hitX, hitY, hitZ); return; }
+ furnX = hitX; furnY = hitY; furnZ = hitZ; furnCursor = 0; menuSlot = 5 + selectedSlot; SoundManager.play(SoundManager.SND_CLICK); state = ST_FURNACE; return; }
+                    if (targetB == 19 || (targetB >= 37 && targetB <= 39) || targetB == 73) { SoundManager.play(SoundManager.SND_CLICK); openChestAt(hitX, hitY, hitZ); return; }
                 }
                 if (emptyHand) return;
 
@@ -2753,6 +2843,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     byte hb = getBlock(hitX, hitY, hitZ);
                     if ((hb == 1 || hb == 2) && getBlock(hitX, hitY + 1, hitZ) == 0) {
                         setBlock(hitX, hitY, hitZ, (byte) 25);
+                        SoundManager.play(SoundManager.SND_PLACE);
                         return;
                     }
                 }
@@ -2760,6 +2851,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     byte hb = getBlock(hitX, hitY, hitZ);
                     if ((hb == 25 || hb == 26) && getBlock(hitX, hitY + 1, hitZ) == 0) {
                         setBlock(hitX, hitY + 1, hitZ, (byte) 40);
+                        SoundManager.play(SoundManager.SND_PLACE);
                         if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
                         return;
                     }
@@ -2771,6 +2863,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         byte hb = getBlock(hitX, hitY, hitZ);
                         if (hb == 46 || hb == 65 || (hb >= 40 && hb <= 43)) {
                             setBlock(hitX, hitY, hitZ, (byte) 44);
+                            SoundManager.play(SoundManager.SND_PLACE);
                             return;
                         }
                     }
@@ -2779,6 +2872,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         byte pb = getBlock(placeX, placeY, placeZ);
                         if (pb == 0 || pb == 46 || pb == 65 || (pb >= 40 && pb <= 43)) {
                             setBlock(placeX, placeY, placeZ, (byte) 44);
+                            SoundManager.play(SoundManager.SND_PLACE);
                             return;
                         }
                     }
@@ -2808,6 +2902,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (item == 165) {
                     hp = 20;
                     hunger = 20;
+                    SoundManager.play(SoundManager.SND_EAT);
                     if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
                     return;
                 }
@@ -2820,6 +2915,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 else if (item == 117 || item == 133 || item == 139) foodGain = 1;
                 if (foodGain > 0 && (isCreative || hunger < 20)) {
                     hunger = Math.min(20, hunger + foodGain);
+                    SoundManager.play(SoundManager.SND_EAT);
                     if (!isCreative) { invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0; }
                     return;
                 }
@@ -2847,6 +2943,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 if ((item == 106 || item == 164) && placeX != -1 && !blockOverlapsPlayer(placeX, placeY, placeZ)) {
                     WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, (byte) (item == 106 ? 18 : 32));
+                    SoundManager.play(SoundManager.SND_SPLASH);
                     if (!isCreative) { invItem[hotIdx] = 114; invCount[hotIdx] = 1; }
                     return;
                 }
@@ -2854,6 +2951,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     byte fluid = getBlock(placeX, placeY, placeZ);
                     if (fluid == 18 || fluid == 32) {
                         setBlock(placeX, placeY, placeZ, (byte) 0);
+                        SoundManager.play(SoundManager.SND_SPLASH);
                         if (!isCreative) { invItem[hotIdx] = (fluid == 18) ? 106 : 164; invCount[hotIdx] = 1; }
                         return;
                     }
@@ -2882,6 +2980,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         portalUpdating = true;
                         setBlock(hitX, hitY, hitZ, (byte) 68);
                         portalUpdating = false;
+                        SoundManager.play(SoundManager.SND_PLACE);
                         if (!isCreative) {
                             invCount[hotIdx]--;
                             if (invCount[hotIdx] <= 0) { invCount[hotIdx] = 0; invItem[hotIdx] = 0; }
@@ -2912,6 +3011,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     }
                     if (blk == 18 || blk == 32) WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, blk);
+                    SoundManager.play(SoundManager.SND_PLACE);
                     if (blk == 14 || blk == 21) settleSandColumn(placeX, placeY, placeZ);
                     if (!isCreative) {
                         invCount[hotIdx]--;
@@ -2923,7 +3023,7 @@ public class GameCanvas extends Canvas implements Runnable {
             if (keyCode == KEY_NUM4) { k4 = true; return; }
             if (keyCode == KEY_NUM5) { k5 = true; return; }
             if (keyCode == KEY_NUM6) { k6 = true; return; }
-            if (keyCode == KEY_NUM7) { selectedSlot = (selectedSlot + 4) % 5; return; }
+            if (keyCode == KEY_NUM7) { selectedSlot = (selectedSlot + 4) % 5; SoundManager.play(SoundManager.SND_CLICK); return; }
             if (keyCode == KEY_NUM8) {
                 if (isCreative && !k8) {
                     long now = System.currentTimeMillis();
@@ -2932,7 +3032,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
                 k8 = true; return;
             }
-            if (keyCode == KEY_NUM9) { selectedSlot = (selectedSlot + 1) % 5; return; }
+            if (keyCode == KEY_NUM9) { selectedSlot = (selectedSlot + 1) % 5; SoundManager.play(SoundManager.SND_CLICK); return; }
             if (keyCode == KEY_NUM0) {
                 k0 = true;
                 if (!isFlying) { crouching = !crouching; if (!crouching && collides(px, py, pz)) crouching = true; }
@@ -2941,9 +3041,10 @@ public class GameCanvas extends Canvas implements Runnable {
             if (keyCode == KEY_STAR) {
                 invTab = 0; invCursor = 25 + selectedSlot; menuSlot = 5 + selectedSlot;
                 heldSlot = -1; invOkHeld = false; dropHoldTicks = 0;
+                SoundManager.play(SoundManager.SND_CLICK);
                 state = ST_INV; return;
             }
-            if (keyCode == KEY_POUND) { savePlayerState(); pauseIdx = 0; state = ST_PAUSE; return; }
+            if (keyCode == KEY_POUND) { savePlayerState(); pauseIdx = 0; SoundManager.play(SoundManager.SND_CLICK); state = ST_PAUSE; return; }
 
             int action = 0;
             try { action = getGameAction(keyCode); } catch (Exception e) {}
@@ -2966,18 +3067,19 @@ public class GameCanvas extends Canvas implements Runnable {
         try { action = getGameAction(keyCode); } catch (Exception e) {}
 
         if (state == ST_CHEST) {
-            if (keyCode == KEY_POUND || keyCode == KEY_STAR) { state = ST_GAME; return; }
-            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; return; }
-            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; return; }
-            if (action == LEFT) chestCursor = (chestCursor + 34) % 35;
-            else if (action == RIGHT) chestCursor = (chestCursor + 1) % 35;
-            else if (action == UP) chestCursor = (chestCursor + 28) % 35;
-            else if (action == DOWN) chestCursor = (chestCursor + 7) % 35;
+            if (keyCode == KEY_POUND || keyCode == KEY_STAR) { SoundManager.play(SoundManager.SND_CLICK); state = ST_GAME; return; }
+            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (action == LEFT) { chestCursor = (chestCursor + 34) % 35; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { chestCursor = (chestCursor + 1) % 35; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == UP) { chestCursor = (chestCursor + 28) % 35; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { chestCursor = (chestCursor + 7) % 35; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 int hotIdx = 20 + menuSlot;
                 int ti = chestItem[chestCursor], tc = chestCount[chestCursor];
                 chestItem[chestCursor] = invItem[hotIdx]; chestCount[chestCursor] = invCount[hotIdx];
                 invItem[hotIdx] = ti; invCount[hotIdx] = tc;
+                SoundManager.play(SoundManager.SND_CLICK);
             }
             return;
         }
@@ -2985,14 +3087,14 @@ public class GameCanvas extends Canvas implements Runnable {
         if (state == ST_WORKBENCH) {
             if (keyCode == KEY_POUND || keyCode == KEY_STAR) {
                 returnGridItems(wbItem, wbCount);
-                wbOutItem = 0; wbOutCount = 0; state = ST_GAME; return;
+                wbOutItem = 0; wbOutCount = 0; SoundManager.play(SoundManager.SND_CLICK); state = ST_GAME; return;
             }
-            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; return; }
-            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; return; }
-            if (action == LEFT) wbCursor = (wbCursor + 9) % 10;
-            else if (action == RIGHT) wbCursor = (wbCursor + 1) % 10;
-            else if (action == UP) wbCursor = (wbCursor < 9) ? ((wbCursor + 6) % 9) : 0;
-            else if (action == DOWN) wbCursor = (wbCursor < 9) ? ((wbCursor + 3) % 9) : 0;
+            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (action == LEFT) { wbCursor = (wbCursor + 9) % 10; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { wbCursor = (wbCursor + 1) % 10; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == UP) { wbCursor = (wbCursor < 9) ? ((wbCursor + 6) % 9) : 0; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { wbCursor = (wbCursor < 9) ? ((wbCursor + 3) % 9) : 0; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (wbCursor < 9) {
                     int hotIdx = 20 + menuSlot;
@@ -3003,12 +3105,14 @@ public class GameCanvas extends Canvas implements Runnable {
                         wbItem[wbCursor] = invItem[hotIdx]; wbCount[wbCursor] = 1;
                         invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
                     }
+                    SoundManager.play(SoundManager.SND_CLICK);
                     checkCraftingGrid(wbItem, wbCount, 3, true);
                 } else if (wbCursor == 9 && wbOutItem > 0 && wbOutCount > 0) {
                     for (int i = 0; i < wbOutCount; i++) addItemToInventory(wbOutItem);
                     for (int i = 0; i < 9; i++) {
                         if (wbCount[i] > 0) { wbCount[i]--; if (wbCount[i] <= 0) wbItem[i] = 0; }
                     }
+                    SoundManager.play(SoundManager.SND_CRAFT);
                     checkCraftingGrid(wbItem, wbCount, 3, true);
                 }
             }
@@ -3016,12 +3120,12 @@ public class GameCanvas extends Canvas implements Runnable {
         }
 
         if (state == ST_FURNACE) {
-            if (keyCode == KEY_POUND || keyCode == KEY_STAR) { state = ST_GAME; return; }
-            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; return; }
-            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; return; }
-            if (action == UP || action == DOWN) furnCursor = (furnCursor == 0) ? 1 : 0;
-            else if (action == RIGHT) furnCursor = 2;
-            else if (action == LEFT && furnCursor == 2) furnCursor = 0;
+            if (keyCode == KEY_POUND || keyCode == KEY_STAR) { SoundManager.play(SoundManager.SND_CLICK); state = ST_GAME; return; }
+            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (action == UP || action == DOWN) { furnCursor = (furnCursor == 0) ? 1 : 0; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { furnCursor = 2; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == LEFT && furnCursor == 2) { furnCursor = 0; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 int hotIdx = 20 + menuSlot;
                 if (furnCursor == 0) {
@@ -3031,6 +3135,7 @@ public class GameCanvas extends Canvas implements Runnable {
                         furnInItem = invItem[hotIdx]; furnInCount = 1;
                         invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
                     }
+                    SoundManager.play(SoundManager.SND_CLICK);
                 } else if (furnCursor == 1) {
                     if (furnFuelItem > 0 && furnFuelCount > 0) {
                         addItemToInventory(furnFuelItem); furnFuelCount--; if (furnFuelCount <= 0) furnFuelItem = 0;
@@ -3038,8 +3143,10 @@ public class GameCanvas extends Canvas implements Runnable {
                         furnFuelItem = invItem[hotIdx]; furnFuelCount = 1;
                         invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
                     }
+                    SoundManager.play(SoundManager.SND_CLICK);
                 } else if (furnCursor == 2 && furnOutItem > 0 && furnOutCount > 0) {
                     addItemToInventory(furnOutItem); furnOutCount--; if (furnOutCount <= 0) furnOutItem = 0;
+                    SoundManager.play(SoundManager.SND_CRAFT);
                 }
             }
             return;
@@ -3050,30 +3157,31 @@ public class GameCanvas extends Canvas implements Runnable {
             if (keyCode == KEY_STAR || keyCode == KEY_POUND) {
                 returnGridItems(craftItem, craftCount);
                 craftOutItem = 0; craftOutCount = 0; heldSlot = -1;
-                invOkHeld = false; dropHoldTicks = 0; state = ST_GAME; return;
+                invOkHeld = false; dropHoldTicks = 0; SoundManager.play(SoundManager.SND_CLICK); state = ST_GAME; return;
             }
-            if (keyCode == KEY_NUM1) { invTab = (invTab + maxTabs - 1) % maxTabs; invCursor = 0; heldSlot = -1; invOkHeld = false; dropHoldTicks = 0; return; }
-            if (keyCode == KEY_NUM3) { invTab = (invTab + 1) % maxTabs; invCursor = 0; heldSlot = -1; invOkHeld = false; dropHoldTicks = 0; return; }
-            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; return; }
-            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; return; }
+            if (keyCode == KEY_NUM1) { invTab = (invTab + maxTabs - 1) % maxTabs; invCursor = 0; heldSlot = -1; invOkHeld = false; dropHoldTicks = 0; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM3) { invTab = (invTab + 1) % maxTabs; invCursor = 0; heldSlot = -1; invOkHeld = false; dropHoldTicks = 0; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM7) { menuSlot = (menuSlot + 9) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
+            if (keyCode == KEY_NUM9) { menuSlot = (menuSlot + 1) % 10; SoundManager.play(SoundManager.SND_CLICK); return; }
             handleInventoryAction(action, keyCode);
             return;
         }
 
         if (state == ST_CHAT) {
-            if (keyCode == KEY_POUND) { state = ST_GAME; return; }
-            if (isRightSoft) { chat.insertChatSuggestion(); return; }
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_GAME; return; }
+            if (isRightSoft) { chat.insertChatSuggestion(); SoundManager.play(SoundManager.SND_CLICK); return; }
             Vector sugs = chat.getChatSuggestions();
-            if (action == UP && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + sugs.size() - 1) % sugs.size();
-            else if (action == DOWN && sugs.size() > 0) chat.chatSugIdx = (chat.chatSugIdx + 1) % sugs.size();
-            else if (keyCode == KEY_NUM5) { chat.submitChat(this); renderer.forceLightUpdate(); state = ST_GAME; }
-            else if (action == FIRE) midlet.openInput(MenuUI.tr("Чат / команда", "Chat / command"), chat.chatDraft, 80, false, INP_CHAT);
+            if (action == UP && sugs.size() > 0) { chat.chatSugIdx = (chat.chatSugIdx + sugs.size() - 1) % sugs.size(); SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN && sugs.size() > 0) { chat.chatSugIdx = (chat.chatSugIdx + 1) % sugs.size(); SoundManager.play(SoundManager.SND_CLICK); }
+            else if (keyCode == KEY_NUM5) { SoundManager.play(SoundManager.SND_CLICK); chat.submitChat(this); renderer.forceLightUpdate(); state = ST_GAME; }
+            else if (action == FIRE) { SoundManager.play(SoundManager.SND_CLICK); midlet.openInput(MenuUI.tr("Чат / команда", "Chat / command"), chat.chatDraft, 80, false, INP_CHAT); }
             return;
         }
         if (state == ST_PAUSE) {
-            if (action == UP) pauseIdx = (pauseIdx + 2) % 3;
-            else if (action == DOWN) pauseIdx = (pauseIdx + 1) % 3;
+            if (action == UP) { pauseIdx = (pauseIdx + 2) % 3; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { pauseIdx = (pauseIdx + 1) % 3; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (pauseIdx == 0) state = ST_GAME;
                 else if (pauseIdx == 1) { settingsFromPause = true; settingsIdx = 0; state = ST_SETTINGS; }
                 else {
@@ -3084,45 +3192,58 @@ public class GameCanvas extends Canvas implements Runnable {
                 }
             }
         } else if (state == ST_MENU) {
-            if (action == UP) menuIdx = (menuIdx + 2) % 3;
-            else if (action == DOWN) menuIdx = (menuIdx + 1) % 3;
+            if (action == UP) { menuIdx = (menuIdx + 2) % 3; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { menuIdx = (menuIdx + 1) % 3; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (menuIdx == 0) { worlds = WorldGen.listWorlds(); worldIdx = 0; state = ST_WORLDS; }
                 else if (menuIdx == 1) { settingsFromPause = false; settingsIdx = 0; state = ST_SETTINGS; }
                 else midlet.destroyApp(true);
             }
         } else if (state == ST_SETTINGS) {
-            int maxOpt = (settingsFromPause && cheatsEnabled) ? 10 : 9;
-            if (keyCode == KEY_POUND) { state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
-            if (action == UP) settingsIdx = (settingsIdx + maxOpt - 1) % maxOpt;
-            else if (action == DOWN) settingsIdx = (settingsIdx + 1) % maxOpt;
+            int sndOff = SoundManager.ENABLE_SOUND ? 1 : 0;
+            int maxOpt = ((settingsFromPause && cheatsEnabled) ? 9 : 8) + sndOff;
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
+            if (action == UP) { settingsIdx = (settingsIdx + maxOpt - 1) % maxOpt; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { settingsIdx = (settingsIdx + 1) % maxOpt; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
-                if (settingsIdx == 0) soundOn = !soundOn;
-                else if (settingsIdx == 1) showFps = !showFps;
-                else if (settingsIdx == 2) resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100)));
-                else if (settingsIdx == 3) midlet.openInput(MenuUI.tr("Размер HUD (50-300)", "HUD Size (50-300)"), String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
-                else if (settingsIdx == 4) midlet.openInput(MenuUI.tr("Текстуры (2-256)", "Textures (2-256)"), String.valueOf(renderDist), 3, true, INP_RENDER);
-                else if (settingsIdx == 5) midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD);
-                else if (settingsIdx == 6) camTapMode = !camTapMode;
-                else if (settingsIdx == 7) cheatsEnabled = !cheatsEnabled;
-                else if (settingsIdx == 8 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
+                int opt = settingsIdx;
+                if (SoundManager.ENABLE_SOUND && opt == 0) {
+                    SoundManager.enabled = !SoundManager.enabled;
+                    soundOn = SoundManager.enabled;
+                    if (SoundManager.enabled) SoundManager.play(SoundManager.SND_CLICK);
+                    else SoundManager.stop();
+                    return;
+                }
+                opt -= sndOff;
+                SoundManager.play(SoundManager.SND_CLICK);
+                if (opt == 0) showFps = !showFps;
+                else if (opt == 1) resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100)));
+                else if (opt == 2) midlet.openInput(MenuUI.tr("Размер HUD (50-300)", "HUD Size (50-300)"), String.valueOf(hudSize), 3, true, INP_HUD_SIZE);
+                else if (opt == 3) midlet.openInput(MenuUI.tr("Текстуры (2-256)", "Textures (2-256)"), String.valueOf(renderDist), 3, true, INP_RENDER);
+                else if (opt == 4) midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD);
+                else if (opt == 5) camTapMode = !camTapMode;
+                else if (opt == 6) cheatsEnabled = !cheatsEnabled;
+                else if (opt == 7 && settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; }
                 else state = settingsFromPause ? ST_PAUSE : ST_MENU;
             }
         } else if (state == ST_CHEATS) {
-            if (keyCode == KEY_POUND) { state = ST_SETTINGS; return; }
-            if (action == UP) cheatsIdx = (cheatsIdx + 3) % 4;
-            else if (action == DOWN) cheatsIdx = (cheatsIdx + 1) % 4;
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_SETTINGS; return; }
+            if (action == UP) { cheatsIdx = (cheatsIdx + 3) % 4; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { cheatsIdx = (cheatsIdx + 1) % 4; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (cheatsIdx == 0) midlet.openInput(MenuUI.tr("Время (0-24000)", "Time (0-24000)"), String.valueOf(worldTime), 5, true, INP_TIME);
                 else if (cheatsIdx == 1) { isCreative = !isCreative; if (!isCreative) isFlying = false; }
                 else if (cheatsIdx == 2) { gameruleIdx = 0; state = ST_GAMERULES; }
                 else state = ST_SETTINGS;
             }
         } else if (state == ST_GAMERULES) {
-            if (keyCode == KEY_POUND) { state = ST_CHEATS; return; }
-            if (action == UP) gameruleIdx = (gameruleIdx + 2) % 3;
-            else if (action == DOWN) gameruleIdx = (gameruleIdx + 1) % 3;
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_CHEATS; return; }
+            if (action == UP) { gameruleIdx = (gameruleIdx + 2) % 3; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { gameruleIdx = (gameruleIdx + 1) % 3; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (gameruleIdx == 0) midlet.openInput(MenuUI.tr("Сущности (2-256)", "Entities (2-256)"), String.valueOf(maxEntities), 3, true, INP_ENTITYCOUNT);
                 else if (gameruleIdx == 1) {
                     keepInventory = !keepInventory;
@@ -3131,11 +3252,12 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } else if (state == ST_WORLDS) {
             int max = worlds.size() + 1;
-            if (keyCode == KEY_POUND) { state = ST_MENU; return; }
-            if (keyCode == KEY_STAR && worldIdx > 0) { state = ST_DEL_WORLD; return; }
-            if (action == UP) worldIdx = (worldIdx + max - 1) % max;
-            else if (action == DOWN) worldIdx = (worldIdx + 1) % max;
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_MENU; return; }
+            if (keyCode == KEY_STAR && worldIdx > 0) { SoundManager.play(SoundManager.SND_CLICK); state = ST_DEL_WORLD; return; }
+            if (action == UP) { worldIdx = (worldIdx + max - 1) % max; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { worldIdx = (worldIdx + 1) % max; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (worldIdx == 0) { newWorldName = "World" + (worlds.size() + 1); createIdx = 0; state = ST_CREATE; }
                 else {
                     currentWorldName = (String) worlds.elementAt(worldIdx - 1);
@@ -3187,14 +3309,16 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
+                    if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
                     MenuUI.clearMsg();
                     if (loadFailed) MenuUI.showMsg(MenuUI.tr("Ошибка загрузки мира!", "Failed to load world!"));
                     state = ST_GAME;
                 }
             }
         } else if (state == ST_DEL_WORLD) {
-            if (keyCode == KEY_POUND) { state = ST_WORLDS; return; }
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_WORLDS; return; }
             if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 String delName = (String) worlds.elementAt(worldIdx - 1);
                 WorldGen.deleteWorld(delName);
                 WorldGen.deletePlayerData(delName);
@@ -3205,10 +3329,11 @@ public class GameCanvas extends Canvas implements Runnable {
                 state = ST_WORLDS;
             }
         } else if (state == ST_CREATE) {        
-            if (keyCode == KEY_POUND) { state = ST_WORLDS; return; }
-            if (action == UP) createIdx = (createIdx + 5) % 6;
-            else if (action == DOWN) createIdx = (createIdx + 1) % 6;
+            if (keyCode == KEY_POUND) { SoundManager.play(SoundManager.SND_CLICK); state = ST_WORLDS; return; }
+            if (action == UP) { createIdx = (createIdx + 5) % 6; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { createIdx = (createIdx + 1) % 6; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
+                SoundManager.play(SoundManager.SND_CLICK);
                 if (createIdx == 0) midlet.openInput(MenuUI.tr("Название мира", "World Name"), newWorldName, 20, false, INP_WNAME);
                 else if (createIdx == 1) midlet.openInput(MenuUI.tr("Размер мира (8-256)", "World Size (8-256)"), String.valueOf(newWorldSize), 3, true, INP_WSIZE);
                 else if (createIdx == 2) templateType = (templateType + 1) % 3;
@@ -3238,6 +3363,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     spawnInitialMobs();
                     int cx = WorldGen.W / 2, cz = WorldGen.D / 2;
                     px = cx + 0.5f; pz = cz + 0.5f; py = findSafeSpawnY(cx, cz); crouching = false;
+                    if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
                     MenuUI.clearMsg();
                     if (!savedOk) MenuUI.showMsg(lastSaveError);
                     state = ST_GAME;
@@ -3245,7 +3371,9 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } else if (state == ST_DEAD) {
              if (action == FIRE || keyCode == KEY_NUM5) {
+                 SoundManager.play(SoundManager.SND_CLICK);
                  hp = 20; hunger = 20; burnTicks = 0; portalTicks = 0; activePortalType = 0; portalCooldown = false;
+                 if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
                  if ((inNether || inEnd) && overworldBlocks != null) {
                      if (inNether) netherBlocks = blocks;
                      if (inEnd) endBlocks = blocks;
@@ -3403,6 +3531,9 @@ public class GameCanvas extends Canvas implements Runnable {
                     for (int c = 0; c < d.count; c++) {
                         if (!addItemToInventory(d.itemId)) remaining++;
                     }
+                    if (remaining < d.count) {
+                        SoundManager.play(SoundManager.SND_PICKUP);
+                    }
                     if (remaining <= 0) {
                         drops.removeElementAt(i);
                     } else {
@@ -3418,22 +3549,25 @@ public class GameCanvas extends Canvas implements Runnable {
 
         if (effTab == 0) {
             int maxSlots = isCreative ? 31 : 30;
-            if (action == LEFT) { invCursor = (invCursor + maxSlots - 1) % maxSlots; invOkHeld = false; dropHoldTicks = 0; }
-            else if (action == RIGHT) { invCursor = (invCursor + 1) % maxSlots; invOkHeld = false; dropHoldTicks = 0; }
+            if (action == LEFT) { invCursor = (invCursor + maxSlots - 1) % maxSlots; invOkHeld = false; dropHoldTicks = 0; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { invCursor = (invCursor + 1) % maxSlots; invOkHeld = false; dropHoldTicks = 0; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == UP) {
                 if (invCursor == 30) invCursor = 24;
                 else invCursor = (invCursor + 25) % 30;
                 invOkHeld = false; dropHoldTicks = 0;
+                SoundManager.play(SoundManager.SND_CLICK);
             } else if (action == DOWN) {
                 if (invCursor == 30) invCursor = 4;
                 else invCursor = (invCursor + 5) % 30;
                 invOkHeld = false; dropHoldTicks = 0;
+                SoundManager.play(SoundManager.SND_CLICK);
             } else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (invCursor == 30 && isCreative) {
                     if (heldSlot != -1) {
                         invItem[heldSlot] = 0;
                         invCount[heldSlot] = 0;
                         heldSlot = -1;
+                        SoundManager.play(SoundManager.SND_CLICK);
                     }
                     return;
                 }
@@ -3445,27 +3579,30 @@ public class GameCanvas extends Canvas implements Runnable {
         } else if (effTab == 1 || effTab == 2) {
             int[] src = (effTab == 1) ? MenuUI.CREATIVE_BLOCKS : MenuUI.CREATIVE_ITEMS;
             int max = src.length;
-            if (action == LEFT) invCursor = (invCursor + max - 1) % max;
-            else if (action == RIGHT) invCursor = (invCursor + 1) % max;
+            if (action == LEFT) { invCursor = (invCursor + max - 1) % max; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { invCursor = (invCursor + 1) % max; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == UP) {
                 if (invCursor >= 10) invCursor -= 10;
                 else {
                     int target = ((max - 1) / 10) * 10 + (invCursor % 10);
                     invCursor = (target < max) ? target : (target - 10);
                 }
+                SoundManager.play(SoundManager.SND_CLICK);
             } else if (action == DOWN) {
                 if (invCursor + 10 < max) invCursor += 10;
                 else invCursor = invCursor % 10;
+                SoundManager.play(SoundManager.SND_CLICK);
             } else if (action == FIRE || keyCode == KEY_NUM5) {
                 int id = src[invCursor];
                 int hotIdx = 20 + menuSlot;
                 invItem[hotIdx] = id;
                 invCount[hotIdx] = (effTab == 1) ? 64 : getMaxStack(id);
+                SoundManager.play(SoundManager.SND_CLICK);
             }
         } else if (effTab == 3) {
-            if (action == LEFT) invCursor = (invCursor + 4) % 5;
-            else if (action == RIGHT) invCursor = (invCursor + 1) % 5;
-            else if (action == UP || action == DOWN) invCursor = (invCursor < 4) ? (invCursor ^ 2) : 0;
+            if (action == LEFT) { invCursor = (invCursor + 4) % 5; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == RIGHT) { invCursor = (invCursor + 1) % 5; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == UP || action == DOWN) { invCursor = (invCursor < 4) ? (invCursor ^ 2) : 0; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 if (invCursor < 4) {
                     int hotIdx = 20 + menuSlot;
@@ -3476,18 +3613,20 @@ public class GameCanvas extends Canvas implements Runnable {
                         craftItem[invCursor] = invItem[hotIdx]; craftCount[invCursor] = 1;
                         invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
                     }
+                    SoundManager.play(SoundManager.SND_CLICK);
                     checkCraftingGrid(craftItem, craftCount, 2, false);
                 } else if (invCursor == 4 && craftOutItem > 0 && craftOutCount > 0) {
                     for (int i = 0; i < craftOutCount; i++) addItemToInventory(craftOutItem);
                     for (int i = 0; i < 4; i++) {
                         if (craftCount[i] > 0) { craftCount[i]--; if (craftCount[i] <= 0) craftItem[i] = 0; }
                     }
+                    SoundManager.play(SoundManager.SND_CRAFT);
                     checkCraftingGrid(craftItem, craftCount, 2, false);
                 }
             }
         } else if (effTab == 4) {
-            if (action == UP) invCursor = (invCursor + 3) % 4;
-            else if (action == DOWN) invCursor = (invCursor + 1) % 4;
+            if (action == UP) { invCursor = (invCursor + 3) % 4; SoundManager.play(SoundManager.SND_CLICK); }
+            else if (action == DOWN) { invCursor = (invCursor + 1) % 4; SoundManager.play(SoundManager.SND_CLICK); }
             else if (action == FIRE || keyCode == KEY_NUM5) {
                 int hotIdx = 20 + menuSlot;
                 int expectedIron = 146 - invCursor;
@@ -3496,9 +3635,11 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (armorItem[invCursor] > 0) {
                     addItemToInventory(armorItem[invCursor]);
                     armorItem[invCursor] = 0;
+                    SoundManager.play(SoundManager.SND_CLICK);
                 } else if (invItem[hotIdx] == expectedIron || invItem[hotIdx] == expectedDiam || invItem[hotIdx] == expectedGold) {
                     armorItem[invCursor] = invItem[hotIdx];
                     invCount[hotIdx]--; if (invCount[hotIdx] <= 0) invItem[hotIdx] = 0;
+                    SoundManager.play(SoundManager.SND_CLICK);
                 }
             }
         }
@@ -3529,12 +3670,13 @@ public class GameCanvas extends Canvas implements Runnable {
         if (state == ST_INV && invTab == 0 && (action == FIRE || keyCode == KEY_NUM5)) {
             if (invOkHeld && dropHoldTicks < DROP_HOLD_MAX && invCursor < 30) {
                 if (heldSlot == -1) {
-                    if (invItem[invCursor] > 0 && invCount[invCursor] > 0) heldSlot = invCursor;
+                    if (invItem[invCursor] > 0 && invCount[invCursor] > 0) { heldSlot = invCursor; SoundManager.play(SoundManager.SND_CLICK); }
                 } else {
                     int ti = invItem[invCursor], tc = invCount[invCursor];
                     invItem[invCursor] = invItem[heldSlot]; invCount[invCursor] = invCount[heldSlot];
                     invItem[heldSlot] = ti; invCount[heldSlot] = tc;
                     heldSlot = -1;
+                    SoundManager.play(SoundManager.SND_CLICK);
                 }
             }
             invOkHeld = false;

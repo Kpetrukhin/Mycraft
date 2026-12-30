@@ -36,9 +36,12 @@ public class MainMidlet extends MIDlet implements CommandListener {
         activeBox = null;
     }
 
-    public void pauseApp() {}
+    public void pauseApp() {
+        if (SoundManager.ENABLE_SOUND) SoundManager.stop();
+    }
 
     public void destroyApp(boolean unconditional) {
+        if (SoundManager.ENABLE_SOUND) SoundManager.stop();
         if (canvas != null) {
             canvas.saveWorldState();
             canvas.running = false;

@@ -61,8 +61,8 @@ public class Renderer3D {
 
     private static final int[][] MOB_FIDX = {
         {4, 5, 6, 7}, {3, 2, 1, 0},
-        {4, 5, 1, 0}, {6, 7, 3, 2},
-        {7, 4, 0, 3}, {5, 6, 2, 1}
+        {4, 0, 1, 5}, {6, 2, 3, 7},
+        {7, 3, 0, 4}, {5, 1, 2, 6}
     };
     private static final int[] MOB_TEX_SLOT = {0, 0, 2, 3, 1, 1};
     private static final float[] MOB_FSHADE = {1.0f, 0.6f, 0.9f, 0.8f, 0.78f, 0.78f};
@@ -393,81 +393,81 @@ public class Renderer3D {
         if ((id >= 40 && id <= 44) || id == 46 || id == 65 || id == 66) {
             int[] tex = texRGB[id][0];
             float sh = (id == 44) ? 1.0f : light;
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.85f, x + 0.15f, y + 1f, z + 0.15f, x + 0.15f, y, z + 0.15f, x + 0.85f, y, z + 0.85f, tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.85f, x + 0.85f, y + 1f, z + 0.15f, x + 0.85f, y, z + 0.15f, x + 0.15f, y, z + 0.85f, tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.15f, x + 0.15f, y + 1f, z + 0.85f, x + 0.15f, y, z + 0.85f, x + 0.85f, y, z + 0.15f, tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.15f, x + 0.85f, y + 1f, z + 0.85f, x + 0.85f, y, z + 0.85f, x + 0.15f, y, z + 0.15f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.85f, x + 0.15f, y + 1f, z + 0.15f, x + 0.15f, y, z + 0.15f, x + 0.85f, y, z + 0.85f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 0.15f, y + 1f, z + 0.85f, x + 0.85f, y + 1f, z + 0.15f, x + 0.85f, y, z + 0.15f, x + 0.15f, y, z + 0.85f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 0.85f, y + 1f, z + 0.15f, x + 0.15f, y + 1f, z + 0.85f, x + 0.15f, y, z + 0.85f, x + 0.85f, y, z + 0.15f, tex, false, sh, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 45 Стекло
         if (id == 45) {
             int[] tex = texRGB[45][0];
-            if (ey > y + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey > y + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey < y) drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 47 Факел: текстура 8x8 без сжатия, грани сдвинуты к центру на 0.4375 (1/16 от центра), макушка опущена на 6/8 = 0.75f
                 // 47 Факел: 2x6x2 пикселя (ширина/глубина 0.25, высота 0.75)
         if (id == 47) {
             float off = 0.375f;
-            drawFaceTexAlpha(x, y + 0.75f, z + 1, x + 1, y + 0.75f, z + 1, x + 1, y + 0.75f, z, x, y + 0.75f, z, texRGB[47][0], false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + off, x, y + 1, z + off, x, y, z + off, x + 1, y, z + off, texRGB[47][1], false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z + 1 - off, x + 1, y + 1, z + 1 - off, x + 1, y, z + 1 - off, x, y, z + 1 - off, texRGB[47][1], false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + off, y + 1, z, x + off, y + 1, z + 1, x + off, y, z + 1, x + off, y, z, texRGB[47][1], false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1 - off, y + 1, z + 1, x + 1 - off, y + 1, z, x + 1 - off, y, z, x + 1 - off, y, z + 1, texRGB[47][1], false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 0.75f, z + 1, x + 1, y + 0.75f, z + 1, x + 1, y + 0.75f, z, x, y + 0.75f, z, texRGB[47][0], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, z + off, x, y + 1, z + off, x, y, z + off, x + 1, y, z + off, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z + 1 - off, x + 1, y + 1, z + 1 - off, x + 1, y, z + 1 - off, x, y, z + 1 - off, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + off, y + 1, z, x + off, y + 1, z + 1, x + off, y, z + 1, x + off, y, z, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1 - off, y + 1, z + 1, x + 1 - off, y + 1, z, x + 1 - off, y, z, x + 1 - off, y, z + 1, texRGB[47][1], false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
                         // 48 Кактус: макушка и дно сдвинуты на x + e, z - e — ровно в центр стенок
         if (id == 48) {
             float e = 0.0625f;
-            if (ey > y + 1) drawFaceTexAlpha(x + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z - e, x + e, y + 1, z - e, texRGB[48][0], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTexAlpha(x + e, y, z - e, x + 1 + e, y, z - e, x + 1 + e, y, z + 1 - e, x + e, y, z + 1 - e, texRGB[48][2], false, 0.55f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1 - e, y + 1, z + e, x - e, y + 1, z + e, x - e, y, z + e, x + 1 - e, y, z + e, texRGB[48][1], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, x + 1 + e, y, z + 1 - e, x + e, y, z + 1 - e, texRGB[48][1], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + e, y + 1, z + e, x + e, y + 1, z + 1 + e, x + e, y, z + 1 + e, x + e, y, z + e, texRGB[48][1], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1 - e, y + 1, z + 1 - e, x + 1 - e, y + 1, z - e, x + 1 - e, y, z - e, x + 1 - e, y, z + 1 - e, texRGB[48][1], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey > y + 1) drawFaceTexAlpha(x + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, x + 1 + e, y + 1, z - e, x + e, y + 1, z - e, texRGB[48][0], false, light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey < y) drawFaceTexAlpha(x + e, y, z - e, x + 1 + e, y, z - e, x + 1 + e, y, z + 1 - e, x + e, y, z + 1 - e, texRGB[48][2], false, 0.55f * light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexInternal(x + 1 - e, y + 1, z + e, x + 1 - e, y, z + e, x - e, y, z + e, x - e, y + 1, z + e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexInternal(x + e, y + 1, z + 1 - e, x + e, y, z + 1 - e, x + 1 + e, y, z + 1 - e, x + 1 + e, y + 1, z + 1 - e, texRGB[48][1], 2, 0.85f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexInternal(x + e, y + 1, z + e, x + e, y, z + e, x + e, y, z + 1 + e, x + e, y + 1, z + 1 + e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexInternal(x + 1 - e, y + 1, z + 1 - e, x + 1 - e, y, z + 1 - e, x + 1 - e, y, z - e, x + 1 - e, y + 1, z - e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 49 Дверь закрытая: торцы сжаты в 2 раза (ширина 0.5) и сдвинуты к полотну двери
         if (id == 49) {
             float z0 = z + 0.875f, z1 = z + 1.0f;
             float tz0 = z + 0.6875f, tz1 = z + 1.1875f;
-            drawFaceTexAlpha(x, y + 2, z1, x + 1, y + 2, z1, x + 1, y + 1, z1, x, y + 1, z1, texRGB[49][0], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z1, x + 1, y + 1, z1, x + 1, y, z1, x, y, z1, texRGB[49][1], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 2, z0, x, y + 2, z0, x, y + 1, z0, x + 1, y + 1, z0, texRGB[49][0], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z0, x, y + 1, z0, x, y, z0, x + 1, y, z0, texRGB[49][1], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 2, z1, x + 1, y + 2, z1, x + 1, y + 1, z1, x, y + 1, z1, texRGB[49][0], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z1, x + 1, y + 1, z1, x + 1, y, z1, x, y, z1, texRGB[49][1], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 2, z0, x, y + 2, z0, x, y + 1, z0, x + 1, y + 1, z0, texRGB[49][0], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, z0, x, y + 1, z0, x, y, z0, x + 1, y, z0, texRGB[49][1], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             // Торцы шириной 0.5 (сжатие в 2 раза)
-            drawFaceTexAlpha(x, y + 2, tz0, x, y + 2, tz1, x, y + 1, tz1, x, y + 1, tz0, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, tz0, x, y + 1, tz1, x, y, tz1, x, y, tz0, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 2, tz1, x + 1, y + 2, tz0, x + 1, y + 1, tz0, x + 1, y + 1, tz1, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, tz1, x + 1, y + 1, tz0, x + 1, y, tz0, x + 1, y, tz1, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                      drawFaceTexAlpha(x, y + 2, tz1, x + 1, y + 2, tz1, x + 1, y + 2, tz0, x, y + 2, tz0, texRGB[49][2], true, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 2, tz0, x, y + 2, tz1, x, y + 1, tz1, x, y + 1, tz0, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, tz0, x, y + 1, tz1, x, y, tz1, x, y, tz0, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 2, tz1, x + 1, y + 2, tz0, x + 1, y + 1, tz0, x + 1, y + 1, tz1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, tz1, x + 1, y + 1, tz0, x + 1, y, tz0, x + 1, y, tz1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                      drawFaceTexAlpha(x, y + 2, tz1, x + 1, y + 2, tz1, x + 1, y + 2, tz0, x, y + 2, tz0, texRGB[49][2], true, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 52 Дверь открытая: торцы сжаты в 2 раза (ширина 0.5) и сдвинуты к полотну двери
         if (id == 52) {
             float x0 = x, x1 = x + 0.125f;
             float tx0 = x - 0.1875f, tx1 = x + 0.3125f;
-            drawFaceTexAlpha(x0, y + 2, z, x0, y + 2, z + 1, x0, y + 1, z + 1, x0, y + 1, z, texRGB[49][0], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x0, y + 1, z, x0, y + 1, z + 1, x0, y, z + 1, x0, y, z, texRGB[49][1], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x1, y + 2, z + 1, x1, y + 2, z, x1, y + 1, z, x1, y + 1, z + 1, texRGB[49][0], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x1, y + 1, z + 1, x1, y + 1, z, x1, y, z, x1, y, z + 1, texRGB[49][1], false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx1, y + 2, z, tx0, y + 2, z, tx0, y + 1, z, tx1, y + 1, z, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx1, y + 1, z, tx0, y + 1, z, tx0, y, z, tx1, y, z, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 1, z + 1, tx0, y + 1, z + 1, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx0, y + 1, z + 1, tx1, y + 1, z + 1, tx1, y, z + 1, tx0, y, z + 1, texRGB[49][2], false, 0.75f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                      drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 2, z, tx0, y + 2, z, texRGB[49][2], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x0, y + 2, z, x0, y + 2, z + 1, x0, y + 1, z + 1, x0, y + 1, z, texRGB[49][0], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x0, y + 1, z, x0, y + 1, z + 1, x0, y, z + 1, x0, y, z, texRGB[49][1], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x1, y + 2, z + 1, x1, y + 2, z, x1, y + 1, z, x1, y + 1, z + 1, texRGB[49][0], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x1, y + 1, z + 1, x1, y + 1, z, x1, y, z, x1, y, z + 1, texRGB[49][1], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(tx1, y + 2, z, tx0, y + 2, z, tx0, y + 1, z, tx1, y + 1, z, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(tx1, y + 1, z, tx0, y + 1, z, tx0, y, z, tx1, y, z, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 1, z + 1, tx0, y + 1, z + 1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(tx0, y + 1, z + 1, tx1, y + 1, z + 1, tx1, y, z + 1, tx0, y, z + 1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                      drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 2, z, tx0, y + 2, z, texRGB[49][2], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 50 Лестница
         if (id == 50) {
             int[] tex = texRGB[50][0];
-            drawFaceTexAlpha(x, y + 1, z + 0.92f, x + 1, y + 1, z + 0.92f, x + 1, y, z + 0.92f, x, y, z + 0.92f, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + 0.92f, x, y + 1, z + 0.92f, x, y, z + 0.92f, x + 1, y, z + 0.92f, tex, false, 0.85f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z + 0.92f, x + 1, y + 1, z + 0.92f, x + 1, y, z + 0.92f, x, y, z + 0.92f, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, z + 0.92f, x, y + 1, z + 0.92f, x, y, z + 0.92f, x + 1, y, z + 0.92f, tex, false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 51 Портал в Ад (ориентация по X или Z в зависимости от рамки)
@@ -480,23 +480,23 @@ public class Renderer3D {
             boolean hasX = (xM == 51 || xM == 30 || xP == 51 || xP == 30);
             boolean hasZ = (zM == 51 || zM == 30 || zP == 51 || zP == 30);
             if (hasZ && !hasX) {
-                drawFaceTex(x + 0.5f, y + 1, z, x + 0.5f, y + 1, z + 1, x + 0.5f, y, z + 1, x + 0.5f, y, z, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                drawFaceTex(x + 0.5f, y + 1, z + 1, x + 0.5f, y + 1, z, x + 0.5f, y, z, x + 0.5f, y, z + 1, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x + 0.5f, y + 1, z, x + 0.5f, y + 1, z + 1, x + 0.5f, y, z + 1, x + 0.5f, y, z, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x + 0.5f, y + 1, z + 1, x + 0.5f, y + 1, z, x + 0.5f, y, z, x + 0.5f, y, z + 1, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             } else {
-                drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x, y + 1, z + 0.5f, x + 1, y + 1, z + 0.5f, x + 1, y, z + 0.5f, x, y, z + 0.5f, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(x + 1, y + 1, z + 0.5f, x, y + 1, z + 0.5f, x, y, z + 0.5f, x + 1, y, z + 0.5f, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             }
             return;
         }
         // 64 Спавнер мобов: прозрачная решётка со всех 6 сторон + крутящийся мини-Блейз внутри
         if (id == 64) {
             int[] tex = texRGB[64][0];
-            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.7f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, tex, false, 0.9f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, tex, false, 0.8f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
 
             // Крутящаяся мини-моделька моба внутри спавнера
             drawMiniMobInSpawner(getSpawnerMobType(x, y, z), x + 0.5f, y + 0.22f, z + 0.5f, spinAngle, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
@@ -505,19 +505,19 @@ public class Renderer3D {
         // 67 Рамка портала Энда (пустая) и 68 (с Оком Края): высота 7/8 = 0.875f
         if (id == 67 || id == 68) {
             float topY = y + 0.875f;
-            if (ey > topY) drawFaceTex(x, topY, z + 1, x + 1, topY, z + 1, x + 1, topY, z, x, topY, z, texRGB[id][0], false, light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ey < y) drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, texRGB[id][2], false, 0.55f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez < z) drawFaceTexAlpha(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, texRGB[id][1], false, 0.82f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ez > z + 1) drawFaceTexAlpha(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, texRGB[id][1], false, 0.82f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex < x) drawFaceTexAlpha(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, texRGB[id][1], false, 0.72f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            if (ex > x + 1) drawFaceTexAlpha(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, texRGB[id][1], false, 0.72f * light, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey > topY) drawFaceTex(x, topY, z + 1, x + 1, topY, z + 1, x + 1, topY, z, x, topY, z, texRGB[id][0], false, light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ey < y) drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, texRGB[id][2], false, 0.55f * light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez < z) drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ez > z + 1) drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, texRGB[id][1], 2, 0.82f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex < x) drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            if (ex > x + 1) drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, texRGB[id][1], 2, 0.72f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 69 Портал Энда: непрозрачная тёмная звёздная плоскость на высоте 0.75f
         if (id == 69) {
             float pyTop = y + 0.75f;
             int[] tex = texRGB[69][0];
-            drawFaceTex(x, pyTop, z + 1, x + 1, pyTop, z + 1, x + 1, pyTop, z, x, pyTop, z, tex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawFaceTex(x, pyTop, z + 1, x + 1, pyTop, z + 1, x + 1, pyTop, z, x, pyTop, z, tex, false, 1.0f, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
     }
@@ -610,9 +610,9 @@ public class Renderer3D {
         float topY = y + topH;
         if (topY > botY + 0.01f) {
             if (isLod) {
-                drawFaceLod(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, lodLitRGB[id][side], ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceLod(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, lodLitRGB[id][side], false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             } else {
-                drawFaceTex(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, texRGB[id][1], false, shade, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTex(qx0, topY, qz0, qx1, topY, qz1, qx1, botY, qz1, qx0, botY, qz0, texRGB[id][1], false, shade, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             }
         }
     }
@@ -738,8 +738,8 @@ public class Renderer3D {
                         float liqLight = (id == 32) ? 1.0f : liveDayLight;
 
                         if (getRawBlk(blocks, x, y + 1, z) != id && eyeY > y + topH) {
-                            if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, lodLitRGB[id][0], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                            else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], false, liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            if (isLod) drawFaceLod(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, lodLitRGB[id][0], false, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            else drawFaceTex(x, y + topH, z + 1, x + 1, y + topH, z + 1, x + 1, y + topH, z, x, y + topH, z, texRGB[id][0], false, liqLight, false, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         }
 
                         if (pz < z) drawFluidSide(blocks, liqLvl, id, topH, y, x, z - 1, x + 1, z, x, z, isLod, 2, 0.85f * liqLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
@@ -776,9 +776,9 @@ public class Renderer3D {
                                         int rowOff = (z + kz - z0) * spanW + (x - x0);
                                         for (int kx = 0; kx < runW; kx++) nearGreedyStamp[rowOff + kx] = gStamp;
                                     }
-                                    drawFaceTexTiled(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), liveDayLight, (float) runW, (float) runD, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                                    drawFaceTexTiled(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, getFacePixels(id, 0), liveDayLight, (float) runW, (float) runD, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                                 } else {
-                                    drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), isRotUV(id, 0), liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                                    drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y + 1, z, x, y + 1, z, getFacePixels(id, 0), isRotUV(id, 0), liveDayLight, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                                 }
                             }
                         } else if (lodGreedyStamp[gIdx] != gStamp) {
@@ -797,29 +797,29 @@ public class Renderer3D {
                                 int rowOff = (z + kz - z0) * spanW + (x - x0);
                                 for (int kx = 0; kx < runW; kx++) lodGreedyStamp[rowOff + kx] = gStamp;
                             }
-                            drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                            drawFaceLod(x, y + 1, z + runD, x + runW, y + 1, z + runD, x + runW, y + 1, z, x, y + 1, z, lodLitRGB[tb][0], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                         }
                     }
 
                     if (checkBotFace && (isInner ? isTransparentOrSpecial(blocks[wIdx - strideY]) : (getBlk(blocks, x, y - 1, z) == 0))) {
-                        if (isLod) drawFaceLod(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][1], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 1), isRotUV(id, 1), 0.55f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][1], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        else drawFaceTex(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 1), isRotUV(id, 1), 0.55f * liveDayLight, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
                     if (pz < z && (isInner ? isTransparentOrSpecial(blocks[wIdx - W]) : (getBlk(blocks, x, y, z - 1) == 0))) {
-                        if (isLod) drawFaceLod(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, lodLitRGB[tb][2], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x + 1, y + 1, z, x, y + 1, z, x, y, z, x + 1, y, z, getFacePixels(id, 2), isRotUV(id, 2), 0.82f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, lodLitRGB[tb][2], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        else drawFaceTexInternal(x + 1, y + 1, z, x + 1, y, z, x, y, z, x, y + 1, z, getFacePixels(id, 2), isRotUV(id, 2) ? 1 : 2, 0.82f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
                     if (pz > z + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + W]) : (getBlk(blocks, x, y, z + 1) == 0))) {
-                        if (isLod) drawFaceLod(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, lodLitRGB[tb][3], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x, y + 1, z + 1, x + 1, y + 1, z + 1, x + 1, y, z + 1, x, y, z + 1, getFacePixels(id, 3), isRotUV(id, 3), 0.82f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, lodLitRGB[tb][3], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        else drawFaceTexInternal(x, y + 1, z + 1, x, y, z + 1, x + 1, y, z + 1, x + 1, y + 1, z + 1, getFacePixels(id, 3), isRotUV(id, 3) ? 1 : 2, 0.82f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
                     if (px < x && (isInner ? isTransparentOrSpecial(blocks[wIdx - 1]) : (getBlk(blocks, x - 1, y, z) == 0))) {
-                        if (isLod) drawFaceLod(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, lodLitRGB[tb][4], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x, y + 1, z, x, y + 1, z + 1, x, y, z + 1, x, y, z, getFacePixels(id, 4), isRotUV(id, 4), 0.72f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, lodLitRGB[tb][4], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        else drawFaceTexInternal(x, y + 1, z, x, y, z, x, y, z + 1, x, y + 1, z + 1, getFacePixels(id, 4), isRotUV(id, 4) ? 1 : 2, 0.72f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
                     if (px > x + 1 && (isInner ? isTransparentOrSpecial(blocks[wIdx + 1]) : (getBlk(blocks, x + 1, y, z) == 0))) {
-                        if (isLod) drawFaceLod(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, lodLitRGB[tb][5], px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
-                        else drawFaceTex(x + 1, y + 1, z + 1, x + 1, y + 1, z, x + 1, y, z, x + 1, y, z + 1, getFacePixels(id, 5), isRotUV(id, 5), 0.72f * liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (isLod) drawFaceLod(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, lodLitRGB[tb][5], true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        else drawFaceTexInternal(x + 1, y + 1, z + 1, x + 1, y, z + 1, x + 1, y, z, x + 1, y + 1, z, getFacePixels(id, 5), isRotUV(id, 5) ? 1 : 2, 0.72f * liveDayLight, 0, 8f, 8f, true, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
                     }
                 }
             }
@@ -973,11 +973,11 @@ public class Renderer3D {
         int[] sideTex  = mobTexRGB[mobType][1];
         int[] frontTex = mobTexRGB[mobType][2];
         int[] backTex  = mobTexRGB[mobType][3];
-        drawFaceTexAlpha(mx + rx1, my + hh, mz + rz1, mx + rx2, my + hh, mz + rz2, mx + rx2, my, mz + rz2, mx + rx1, my, mz + rz1, frontTex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, backTex,  false, 0.9f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx1, my + hh, mz + rz1, mx + rx1, my, mz + rz1, mx + rx4, my, mz + rz4, sideTex,  false, 0.85f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx2, my + hh, mz + rz2, mx + rx3, my + hh, mz + rz3, mx + rx3, my, mz + rz3, mx + rx2, my, mz + rz2, sideTex,  false, 0.85f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx3, my + hh, mz + rz3, mx + rx2, my + hh, mz + rz2, mx + rx1, my + hh, mz + rz1, topTex, false, 1.0f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx1, my + hh, mz + rz1, mx + rx2, my + hh, mz + rz2, mx + rx2, my, mz + rz2, mx + rx1, my, mz + rz1, frontTex, false, 1.0f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx3, my + hh, mz + rz3, mx + rx4, my + hh, mz + rz4, mx + rx4, my, mz + rz4, mx + rx3, my, mz + rz3, backTex,  false, 0.9f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx1, my + hh, mz + rz1, mx + rx1, my, mz + rz1, mx + rx4, my, mz + rz4, sideTex,  false, 0.85f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx2, my + hh, mz + rz2, mx + rx3, my + hh, mz + rz3, mx + rx3, my, mz + rz3, mx + rx2, my, mz + rz2, sideTex,  false, 0.85f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexAlpha(mx + rx4, my + hh, mz + rz4, mx + rx3, my + hh, mz + rz3, mx + rx2, my + hh, mz + rz2, mx + rx1, my + hh, mz + rz1, topTex, false, 1.0f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
     
@@ -1017,42 +1017,68 @@ public class Renderer3D {
         mWx[7] = mWx[3];        mWy[7] = my + h; mWz[7] = mWz[3];
 
         boolean isHurt = m.hurtTicks > 0;
+        int lastSlot = -1;
         for (int f = 0; f < 6; f++) {
             int i0 = MOB_FIDX[f][0], i1 = MOB_FIDX[f][1], i2 = MOB_FIDX[f][2], i3 = MOB_FIDX[f][3];
             float sh = MOB_FSHADE[f] * light;
+            int slot = MOB_TEX_SLOT[f];
             if (isLod) {
-                int c = isHurt ? 0xFFFF3333 : mobTexRGB[m.type][MOB_TEX_SLOT[f]][27];
+                int c = isHurt ? 0xFFFF3333 : mobTexRGB[m.type][slot][27];
                 int shInt = (int) (sh * 256);
                 int r = (((c >> 16) & 0xFF) * shInt) >> 8;
                 int g = (((c >> 8) & 0xFF) * shInt) >> 8;
                 int b = ((c & 0xFF) * shInt) >> 8;
                 drawFaceLod(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
                             mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
-                            0xFF000000 | (r << 16) | (g << 8) | b, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                            0xFF000000 | (r << 16) | (g << 8) | b, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             } else {
-                int[] srcTex = mobTexRGB[m.type][MOB_TEX_SLOT[f]];
+                int[] srcTex = mobTexRGB[m.type][slot];
                 int[] tex = srcTex;
-                if (f == 5 || isHurt) {
+                if (f == 5) {
                     tex = mobTmpTex;
-                    for (int ty = 0; ty < 8; ty++) {
-                        int row = ty << 3;
-                        for (int tx = 0; tx < 8; tx++) {
-                            int sx = (f == 5) ? (7 - tx) : tx;
-                            int c = srcTex[row + sx];
-                            if (isHurt) {
-                                int r = ((c >> 16) & 0xFF) + 120;
-                                if (r > 255) r = 255;
-                                int g = ((c >> 8) & 0xFF) >> 1;
-                                int b = (c & 0xFF) >> 1;
-                                c = 0xFF000000 | (r << 16) | (g << 8) | b;
+                    if (isHurt && lastSlot == slot) {
+                        for (int ty = 0; ty < 8; ty++) {
+                            int row = ty << 3;
+                            for (int tx = 0; tx < 4; tx++) {
+                                int tmp = tex[row + tx];
+                                tex[row + tx] = tex[row + (7 - tx)];
+                                tex[row + (7 - tx)] = tmp;
                             }
-                            tex[row + tx] = c;
+                        }
+                    } else {
+                        for (int ty = 0; ty < 8; ty++) {
+                            int row = ty << 3;
+                            for (int tx = 0; tx < 8; tx++) {
+                                int c = srcTex[row + (7 - tx)];
+                                if (isHurt) {
+                                    int r = ((c >> 16) & 0xFF) + 120;
+                                    if (r > 255) r = 255;
+                                    int g = ((c >> 8) & 0xFF) >> 1;
+                                    int b = (c & 0xFF) >> 1;
+                                    c = 0xFF000000 | (r << 16) | (g << 8) | b;
+                                }
+                                tex[row + tx] = c;
+                            }
                         }
                     }
+                    lastSlot = -1;
+                } else if (isHurt) {
+                    if (slot != lastSlot) {
+                        for (int i = 0; i < 64; i++) {
+                            int c = srcTex[i];
+                            int r = ((c >> 16) & 0xFF) + 120;
+                            if (r > 255) r = 255;
+                            int g = ((c >> 8) & 0xFF) >> 1;
+                            int b = (c & 0xFF) >> 1;
+                            mobTmpTex[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                        }
+                        lastSlot = slot;
+                    }
+                    tex = mobTmpTex;
                 }
-                drawFaceTex(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
-                            mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
-                            tex, false, sh, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+                drawFaceTexInternal(mWx[i0], mWy[i0], mWz[i0], mWx[i1], mWy[i1], mWz[i1],
+                                    mWx[i2], mWy[i2], mWz[i2], mWx[i3], mWy[i3], mWz[i3],
+                                    tex, (f >= 2) ? 2 : 0, sh, 0, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             }
         }
     }
@@ -1328,7 +1354,7 @@ public class Renderer3D {
  
     private void drawFaceLod(float x0, float y0, float z0, float x1, float y1, float z1,
                              float x2, float y2, float z2, float x3, float y3, float z3,
-                             int solidColor, float ex, float ey, float ez,
+                             int solidColor, boolean cullBackface, float ex, float ey, float ez,
                              float sinY, float cosY, float sinP, float cosP, float fov) {
         qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
         qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
@@ -1349,44 +1375,50 @@ public class Renderer3D {
             qsY[i] = halfH - ny[i] * fov * inv;
         }
         for (int i = 1; i < n - 1; i++) {
-            drawTriSolid(qsX[0], qsY[0], qIz[0], qsX[i], qsY[i], qIz[i], qsX[i + 1], qsY[i + 1], qIz[i + 1], solidColor);
+            drawTriSolid(qsX[0], qsY[0], qIz[0], qsX[i], qsY[i], qIz[i], qsX[i + 1], qsY[i + 1], qIz[i + 1], solidColor, cullBackface);
         }
     }
 
     private void drawFaceTex(float x0, float y0, float z0, float x1, float y1, float z1,
                              float x2, float y2, float z2, float x3, float y3, float z3,
-                             int[] tex, boolean rotUV, float shade,
+                             int[] tex, boolean rotUV, float shade, boolean cullBackface,
                              float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV, shade, 0, 8f, 8f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV ? 1 : 0, shade, 0, 8f, 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
     private void drawFaceTexTiled(float x0, float y0, float z0, float x1, float y1, float z1,
                                   float x2, float y2, float z2, float x3, float y3, float z3,
-                                  int[] tex, float shade, float tilesU, float tilesV,
+                                  int[] tex, float shade, float tilesU, float tilesV, boolean cullBackface,
                                   float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, false, shade, 0, tilesU * 8f, tilesV * 8f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, 0, shade, 0, tilesU * 8f, tilesV * 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
     private void drawFaceTexAlpha(float x0, float y0, float z0, float x1, float y1, float z1,
                                   float x2, float y2, float z2, float x3, float y3, float z3,
-                                  int[] tex, boolean rotUV, float shade,
+                                  int[] tex, boolean rotUV, float shade, boolean cullBackface,
                                   float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
-        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV, shade, 1, 8f, 8f, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+        drawFaceTexInternal(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, rotUV ? 1 : 0, shade, 1, 8f, 8f, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
     }
 
     private void drawFaceTexInternal(float x0, float y0, float z0, float x1, float y1, float z1,
                                      float x2, float y2, float z2, float x3, float y3, float z3,
-                                     int[] tex, boolean rotUV, float shade, int alphaMode, float maxU, float maxV,
+                                     int[] tex, int uvMode, float shade, int alphaMode, float maxU, float maxV,
+                                     boolean cullBackface,
                                      float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
         qwx[0] = x0; qwy[0] = y0; qwz[0] = z0;
         qwx[1] = x1; qwy[1] = y1; qwz[1] = z1;
         qwx[2] = x2; qwy[2] = y2; qwz[2] = z2;
         qwx[3] = x3; qwy[3] = y3; qwz[3] = z3;
-        if (rotUV) {
+        if (uvMode == 1) {
             cu[0] = 0f;   cv[0] = maxV;
             cu[1] = 0f;   cv[1] = 0f;
             cu[2] = maxU; cv[2] = 0f;
             cu[3] = maxU; cv[3] = maxV;
+        } else if (uvMode == 2) {
+            cu[0] = 0f;   cv[0] = 0f;
+            cu[1] = 0f;   cv[1] = maxV;
+            cu[2] = maxU; cv[2] = maxV;
+            cu[3] = maxU; cv[3] = 0f;
         } else {
             cu[0] = 0f;   cv[0] = 0f;
             cu[1] = maxU; cv[1] = 0f;
@@ -1413,7 +1445,7 @@ public class Renderer3D {
         for (int i = 1; i < n - 1; i++) {
             drawTriTex(qsX[0], qsY[0], qIz[0], qUz[0], qVz[0],
                        qsX[i], qsY[i], qIz[i], qUz[i], qVz[i],
-                       qsX[i + 1], qsY[i + 1], qIz[i + 1], qUz[i + 1], qVz[i + 1], tex, shade, alphaMode);
+                       qsX[i + 1], qsY[i + 1], qIz[i + 1], qUz[i + 1], qVz[i + 1], tex, shade, alphaMode, cullBackface);
         }
     }
 
@@ -1442,11 +1474,15 @@ public class Renderer3D {
 
     private void drawTriSolid(float x0, float y0, int iz0,
                               float x1, float y1, int iz1,
-                              float x2, float y2, int iz2, int solidColor) {
+                              float x2, float y2, int iz2, int solidColor, boolean cullBackface) {
         float dx1 = x1 - x0, dy1 = y1 - y0;
         float dx2 = x2 - x0, dy2 = y2 - y0;
         float area = dx1 * dy2 - dy1 * dx2;
-        if (area < 0.5f && area > -0.5f) return;
+        if (cullBackface) {
+            if (area <= 0.5f) return;
+        } else {
+            if (area < 0.5f && area > -0.5f) return;
+        }
         float invArea = 1.0f / area;
 
         float d1iz = (float) (iz1 - iz0);
@@ -1505,11 +1541,15 @@ public class Renderer3D {
     private void drawTriTex(float x0, float y0, int iz0, int uz0, int vz0,
                             float x1, float y1, int iz1, int uz1, int vz1,
                             float x2, float y2, int iz2, int uz2, int vz2,
-                            int[] tex, float shade, int alphaMode) {
+                            int[] tex, float shade, int alphaMode, boolean cullBackface) {
         float dx1 = x1 - x0, dy1 = y1 - y0;
         float dx2 = x2 - x0, dy2 = y2 - y0;
         float area = dx1 * dy2 - dy1 * dx2;
-        if (area < 0.5f && area > -0.5f) return;
+        if (cullBackface) {
+            if (area <= 0.5f) return;
+        } else {
+            if (area < 0.5f && area > -0.5f) return;
+        }
         float invArea = 1.0f / area;
 
         float d1iz = (float) (iz1 - iz0), d2iz = (float) (iz2 - iz0);

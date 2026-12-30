@@ -423,6 +423,40 @@
       var fin = this.match('finally') ? this.parseBlock() : null;
       return { kind: 'try', body: tb, catches: catches, fin: fin };
     }
+    if (t.val === 'switch') {
+      this.next(); this.expect('(');
+      var swExpr = this.parseExpr();
+      this.expect(')');
+      this.expect('{');
+      var cases = [];
+      while (!this.match('}') && this.peek().type !== 'eof') {
+        if (this.match('case')) {
+          var cExpr = this.parseExpr();
+          this.expect(':');
+          var cStmts = [];
+          while (this.peek().val !== 'case' && this.peek().val !== 'default' && this.peek().val !== '}' && this.peek().type !== 'eof') {
+            cStmts.push(this.parseStmt());
+          }
+          cases.push({ test: cExpr, stmts: cStmts });
+        } else if (this.match('default')) {
+          this.expect(':');
+          var dStmts = [];
+          while (this.peek().val !== 'case' && this.peek().val !== 'default' && this.peek().val !== '}' && this.peek().type !== 'eof') {
+            dStmts.push(this.parseStmt());
+          }
+          cases.push({ test: null, stmts: dStmts });
+        } else {
+          break;
+        }
+      }
+      return { kind: 'switch', expr: swExpr, cases: cases };
+    }
+    if (t.val === 'synchronized' && this.peek(1).val === '(') {
+      this.next(); this.expect('(');
+      var lockExpr = this.parseExpr();
+      this.expect(')');
+      return { kind: 'synchronized', lock: lockExpr, body: this.parseBlock() };
+    }
     if (t.val === 'throw') {
       this.next();
       var te = this.parseExpr();
@@ -877,6 +911,7 @@
           }
           case 'newObj': {
             var na = node.args.map(emitExpr).join(', ');
+            if (node.className === 'Object' && na.length === 0) return 'new J.JObject()';
             return 'new ' + node.className + '(' + na + ')';
           }
           case 'newArr': {
@@ -898,9 +933,12 @@
             }
             var mName = node.callee.name;
             var objJS = emitExpr(node.callee.obj);
-            // Special Thread.sleep inside async run()
+            // Special Thread.sleep and Object.wait inside async run()
             if (node.callee.obj.kind === 'id' && node.callee.obj.name === 'Thread' && mName === 'sleep') {
               return (inAsync ? 'await ' : '') + 'Thread.sleep(' + argsJS.join(', ') + ')';
+            }
+            if (inAsync && mName === 'wait' && argsJS.length === 0) {
+              return 'await ' + objJS + '.wait()';
             }
             if (node.callee.obj.kind === 'id' && node.callee.obj.name === 'String' && mName === 'valueOf' && argsJS.length === 1) {
               if (inferType(node.args[0]) === 'char') return 'String.fromCharCode(' + argsJS[0] + ')';
@@ -914,6 +952,10 @@
             if (mName === 'indexOf' && argsJS.length >= 1) {
               var arg0t = inferType(node.args[0]);
               if (arg0t === 'char') argsJS[0] = 'String.fromCharCode(' + argsJS[0] + ')';
+            }
+            if (mName === 'getResourceAsStream' && argsJS.length === 1 &&
+                node.callee.obj.kind === 'member' && node.callee.obj.name === 'class') {
+              return 'J.getResourceAsStream(' + argsJS[0] + ')';
             }
             return objJS + '.' + mName + '(' + argsJS.join(', ') + ')';
           }
@@ -981,6 +1023,20 @@
           case 'break': return pad + 'break;';
           case 'continue': return pad + 'continue;';
           case 'throw': return pad + 'throw ' + emitExpr(stmt.expr) + ';';
+          case 'switch': {
+            var swLines = [pad + 'switch (' + emitExpr(stmt.expr) + ') {'];
+            for (var sci = 0; sci < stmt.cases.length; sci++) {
+              var sc = stmt.cases[sci];
+              swLines.push(pad + '  ' + (sc.test ? ('case ' + emitExpr(sc.test) + ':') : 'default:'));
+              for (var ssi = 0; ssi < sc.stmts.length; ssi++) {
+                swLines.push(emitStmt(sc.stmts[ssi], pad + '    '));
+              }
+            }
+            swLines.push(pad + '}');
+            return swLines.join('\n');
+          }
+          case 'synchronized':
+            return pad + emitStmt(stmt.body, pad).trimStart();
           case 'try': {
             var ts = pad + 'try ' + emitStmt(stmt.body, pad).trimStart();
             for (var ck = 0; ck < stmt.catches.length; ck++) {
@@ -1030,21 +1086,57 @@
       code.push('  }');
       popScope();
 
-      // Methods
+      // Methods (with arity-based overload dispatch when needed)
+      var methodGroups = Object.create(null);
       for (var mk = 0; mk < cls.methods.length; mk++) {
         var m = cls.methods[mk];
         if (!m.body) continue;
-        inStatic = !!m.mods.static;
-        inAsync = (cls.name === 'GameCanvas' && m.name === 'run');
-        pushScope();
-        var mpNames = m.params.map(function (p) { defLocal(p.name, p.type.raw); return p.name; });
-        var prefix = (inStatic ? 'static ' : '') + (inAsync ? 'async ' : '');
-        code.push('  ' + prefix + m.name + '(' + mpNames.join(', ') + ') {');
-        for (var bsi = 0; bsi < m.body.stmts.length; bsi++) {
-          code.push(emitStmt(m.body.stmts[bsi], '    '));
+        if (!methodGroups[m.name]) methodGroups[m.name] = [];
+        methodGroups[m.name].push(m);
+      }
+      var groupNames = Object.keys(methodGroups);
+      for (var gni = 0; gni < groupNames.length; gni++) {
+        var gName = groupNames[gni];
+        var grp = methodGroups[gName];
+        if (grp.length === 1) {
+          var sm = grp[0];
+          inStatic = !!sm.mods.static;
+          inAsync = ((cls.name === 'GameCanvas' || cls.name === 'SoundManager') && sm.name === 'run');
+          pushScope();
+          var mpNames = sm.params.map(function (p) { defLocal(p.name, p.type.raw); return p.name; });
+          var prefix = (inStatic ? 'static ' : '') + (inAsync ? 'async ' : '');
+          code.push('  ' + prefix + sm.name + '(' + mpNames.join(', ') + ') {');
+          for (var bsi = 0; bsi < sm.body.stmts.length; bsi++) {
+            code.push(emitStmt(sm.body.stmts[bsi], '    '));
+          }
+          code.push('  }');
+          popScope();
+        } else {
+          var isGrpStatic = !!grp[0].mods.static;
+          var dispTarget = isGrpStatic ? cls.name : 'this';
+          code.push('  ' + (isGrpStatic ? 'static ' : '') + gName + '() {');
+          for (var oi = 0; oi < grp.length; oi++) {
+            var om = grp[oi];
+            var arity = om.params.length;
+            var callArgs = [];
+            for (var ai = 0; ai < arity; ai++) callArgs.push('arguments[' + ai + ']');
+            code.push('    if (arguments.length === ' + arity + ') return ' + dispTarget + '.' + gName + '$' + arity + '(' + callArgs.join(', ') + ');');
+          }
+          code.push('  }');
+          for (var oi2 = 0; oi2 < grp.length; oi2++) {
+            var om2 = grp[oi2];
+            inStatic = !!om2.mods.static;
+            inAsync = false;
+            pushScope();
+            var opNames = om2.params.map(function (p) { defLocal(p.name, p.type.raw); return p.name; });
+            code.push('  ' + (inStatic ? 'static ' : '') + om2.name + '$' + om2.params.length + '(' + opNames.join(', ') + ') {');
+            for (var obsi = 0; obsi < om2.body.stmts.length; obsi++) {
+              code.push(emitStmt(om2.body.stmts[obsi], '    '));
+            }
+            code.push('  }');
+            popScope();
+          }
         }
-        code.push('  }');
-        popScope();
       }
 
       code.push('}');

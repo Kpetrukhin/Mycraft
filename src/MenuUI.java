@@ -332,12 +332,17 @@ public class MenuUI {
         clearBg(g, sw, sh, MenuUI.tr("НАСТРОЙКИ", "SETTINGS"));
         g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_SMALL));
         boolean sc = inGame && cheats;
-        int n = sc ? 10 : 9;
+        int n = sc ? 9 : 8;
+        if (SoundManager.ENABLE_SOUND) {
+            n++;
+        }
         String[] l = new String[n];
         int k = 0;
         String on = MenuUI.tr("ВКЛ", "ON");
         String off = MenuUI.tr("ВЫКЛ", "OFF");
-        l[k++] = MenuUI.tr("Звук: ", "Sound: ") + (soundOn ? on : off);
+        if (SoundManager.ENABLE_SOUND) {
+            l[k++] = MenuUI.tr("Звук: ", "Sound: ") + (soundOn ? on : off);
+        }
         l[k++] = MenuUI.tr("Показ FPS: ", "Show FPS: ") + (showFps ? on : off);
         l[k++] = MenuUI.tr("Разрешение: ", "Resolution: ") + resScale + "%";
         l[k++] = MenuUI.tr("Размер HUD: ", "HUD Size: ") + hudSize + "% [OK]";

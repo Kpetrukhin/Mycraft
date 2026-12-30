@@ -12,6 +12,7 @@
     'MenuUI.java',
     'Mob.java',
     'Renderer3D.java',
+    'SoundManager.java',
     'WorldGen.java'
   ];
 
@@ -217,6 +218,9 @@
 
   // Key dispatching with hold/repeat support
   function dispatchKeyDown(keyCode) {
+    if (window.J2ME && typeof window.J2ME.unlockAudio === 'function') {
+      window.J2ME.unlockAudio();
+    }
     if (activeTextBox) return;
     if (pressedKeys[keyCode]) return;
     pressedKeys[keyCode] = true;
@@ -325,6 +329,12 @@
       var n = parseInt(kc, 10);
       setBtnVisual(n, false);
       dispatchKeyUp(n);
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && window.J2ME._activeCanvas && typeof window.J2ME._activeCanvas.hideNotify === 'function') {
+      try { window.J2ME._activeCanvas.hideNotify(); } catch (e) {}
     }
   });
 
