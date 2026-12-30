@@ -207,7 +207,8 @@ public class SoundManager implements Runnable {
     }
 
     public void run() {
-        while (ENABLE_SOUND) {
+        if (!ENABLE_SOUND) return;
+        while (true) {
             String resToPlay = null;
             long startToPlay = 0;
             byte[] midiToPlay = null;
