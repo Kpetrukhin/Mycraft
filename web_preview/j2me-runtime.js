@@ -323,92 +323,119 @@
     if (String(name).indexOf('VolumeControl') !== -1) return this._volCtrl;
     return null;
   };
-  JPlayer.prototype._playAmrFallback = function (ctx, now, volScale) {
-    var path = (this._resourcePath || '').toLowerCase();
+  var amrRawCache = Object.create(null);
+  var amrBufferCache = Object.create(null);
+  var amrPendingFetch = Object.create(null);
+
+  function amrPathToWavUrl(resPath) {
+    var clean = String(resPath || '').replace(/^\/+/, '');
+    var m = clean.match(/^fx\/([a-zA-Z0-9_-]+)\.amr$/i);
+    if (!m) return null;
+    return '/web_preview/amr-wav/' + m[1] + '.wav';
+  }
+
+  function fetchAmrRaw(resPath) {
+    var key = String(resPath || '');
+    if (amrRawCache[key]) return Promise.resolve(amrRawCache[key]);
+    if (amrPendingFetch[key]) return amrPendingFetch[key];
+    var url = amrPathToWavUrl(key);
+    if (!url || typeof fetch !== 'function') return Promise.resolve(null);
+    amrPendingFetch[key] = fetch(url + '?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.arrayBuffer();
+      })
+      .then(function (buf) {
+        amrRawCache[key] = buf;
+        delete amrPendingFetch[key];
+        return buf;
+      })
+      .catch(function (err) {
+        delete amrPendingFetch[key];
+        console.warn('AMR load failed for', key, err);
+        return null;
+      });
+    return amrPendingFetch[key];
+  }
+
+  function getDecodedAmrBuffer(ctx, resPath) {
+    var key = String(resPath || '');
+    if (amrBufferCache[key]) return Promise.resolve(amrBufferCache[key]);
+    return fetchAmrRaw(key).then(function (raw) {
+      if (!raw) return null;
+      if (amrBufferCache[key]) return amrBufferCache[key];
+      return new Promise(function (resolve) {
+        try {
+          var copy = raw.slice(0);
+          var p = ctx.decodeAudioData(
+            copy,
+            function (decoded) {
+              amrBufferCache[key] = decoded;
+              resolve(decoded);
+            },
+            function () {
+              resolve(null);
+            }
+          );
+          if (p && typeof p.then === 'function') {
+            p.then(function (decoded) {
+              amrBufferCache[key] = decoded;
+              resolve(decoded);
+            }).catch(function () {
+              resolve(null);
+            });
+          }
+        } catch (e) {
+          resolve(null);
+        }
+      });
+    });
+  }
+
+  J.preloadAmr = function (paths) {
+    if (!paths || !paths.length) return Promise.resolve();
+    return Promise.all(paths.map(fetchAmrRaw));
+  };
+
+  JPlayer.prototype._startAmrBuffer = function (ctx, audioBuf) {
+    if (this._closed || !audioBuf) return;
+    var now = ctx.currentTime;
+    var offsetSec = Math.max(0, (this._startMicros || 0) / 1000000);
+    if (offsetSec >= audioBuf.duration) return;
     var masterGain = ctx.createGain();
+    var volScale = Math.max(0.0001, Math.min(1.0, this._volCtrl._level / 100));
+    masterGain.gain.setValueAtTime(volScale, now);
     masterGain.connect(ctx.destination);
     this._gainNode = masterGain;
 
-    if (path.indexOf('chicken') !== -1 && this._startMicros >= 100000) {
-      // SND_DOOR: wooden creak / latch click
-      var dDur = 0.14;
-      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.9), now);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + dDur);
-      var dOsc = ctx.createOscillator();
-      dOsc.type = 'triangle';
-      dOsc.frequency.setValueAtTime(210, now);
-      dOsc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
-      dOsc.frequency.exponentialRampToValueAtTime(165, now + dDur);
-      dOsc.connect(masterGain);
-      dOsc.start(now);
-      dOsc.stop(now + dDur + 0.02);
-      this._nodes.push(dOsc);
-      return;
-    }
-
-    if (path.indexOf('chicken') !== -1) {
-      // SND_CHICKEN: short high cluck
-      var cDur = 0.09;
-      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.75), now);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + cDur + 0.04);
-      var cOsc = ctx.createOscillator();
-      cOsc.type = 'triangle';
-      cOsc.frequency.setValueAtTime(980, now);
-      cOsc.frequency.exponentialRampToValueAtTime(620, now + cDur);
-      cOsc.connect(masterGain);
-      cOsc.start(now);
-      cOsc.stop(now + cDur + 0.05);
-      this._nodes.push(cOsc);
-      return;
-    }
-
-    if (path.indexOf('pig') !== -1) {
-      // SND_PIG: low oink
-      var pDur = 0.16;
-      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.8), now);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + pDur + 0.04);
-      var pOsc = ctx.createOscillator();
-      var pFilter = ctx.createBiquadFilter();
-      pFilter.type = 'lowpass';
-      pFilter.frequency.setValueAtTime(360, now);
-      pOsc.type = 'sawtooth';
-      pOsc.frequency.setValueAtTime(98, now);
-      pOsc.frequency.exponentialRampToValueAtTime(155, now + pDur * 0.55);
-      pOsc.frequency.exponentialRampToValueAtTime(86, now + pDur);
-      pOsc.connect(pFilter);
-      pFilter.connect(masterGain);
-      pOsc.start(now);
-      pOsc.stop(now + pDur + 0.05);
-      this._nodes.push(pOsc);
-      return;
-    }
-
-    if (path.indexOf('zonbie') !== -1 || path.indexOf('zombie') !== -1) {
-      // SND_ZOMBIE: low groan
-      var zDur = 0.34;
-      masterGain.gain.setValueAtTime(Math.max(0.0001, volScale * 0.78), now);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + zDur + 0.05);
-      var zOsc = ctx.createOscillator();
-      var zFilter = ctx.createBiquadFilter();
-      zFilter.type = 'lowpass';
-      zFilter.frequency.setValueAtTime(300, now);
-      zOsc.type = 'sawtooth';
-      zOsc.frequency.setValueAtTime(72, now);
-      zOsc.frequency.exponentialRampToValueAtTime(52, now + zDur);
-      zOsc.connect(zFilter);
-      zFilter.connect(masterGain);
-      zOsc.start(now);
-      zOsc.stop(now + zDur + 0.06);
-      this._nodes.push(zOsc);
-      return;
-    }
+    var src = ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(masterGain);
+    src.start(now, offsetSec);
+    this._nodes.push(src);
   };
+
+  JPlayer.prototype._playAmrReal = function (ctx) {
+    var self = this;
+    var path = self._resourcePath || '';
+    if (!path) return;
+    if (amrBufferCache[path]) {
+      self._startAmrBuffer(ctx, amrBufferCache[path]);
+      return;
+    }
+    getDecodedAmrBuffer(ctx, path).then(function (decoded) {
+      if (!self._closed && decoded) {
+        self._startAmrBuffer(ctx, decoded);
+      }
+    });
+  };
+
   JPlayer.prototype.start = function () {
     if (this._closed) return;
     var ctx = ensureAudioCtx();
     if (!ctx) return;
     if (this._mimeType === 'audio/amr') {
-      this._playAmrFallback(ctx, ctx.currentTime, (this._volCtrl._level / 100) * 0.35);
+      this._playAmrReal(ctx);
       return;
     }
     var parsed = parseOneNoteMidi(this._bytes);

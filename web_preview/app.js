@@ -154,6 +154,9 @@
         for (var i = 0; i < loadedImgs.length; i++) {
           window.J2ME.registerImage(loadedImgs[i].name, loadedImgs[i].img);
         }
+        if (typeof window.J2ME.preloadAmr === 'function') {
+          window.J2ME.preloadAmr(['/fx/chicken.amr', '/fx/pig.amr', '/fx/zombie.amr']);
+        }
 
         loadingText.textContent = 'Компиляция ' + sources.length + ' файлов Java → JS…';
         var patchedSources = sources.map(function (src) {

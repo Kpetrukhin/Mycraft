@@ -24,7 +24,7 @@ public class SoundManager implements Runnable {
     public static final int SND_SWIM    = 11; // [MIDI] Гребок при плавании
     public static final int SND_CHICKEN = 12; // [AMR] Курица (/fx/chicken.amr)
     public static final int SND_PIG     = 13; // [AMR] Свинья (/fx/pig.amr)
-    public static final int SND_ZOMBIE  = 14; // [AMR] Зомби (/fx/zonbie.amr)
+    public static final int SND_ZOMBIE  = 14; // [AMR] Зомби (/fx/zombie.amr)
     public static final int SND_DOOR    = 15; // [AMR] Дверь / люк (/fx/chicken.amr с 0.2 сек)
     public static final int SND_PORTAL  = 16; // [MIDI] Портал / победа / смерть
 
@@ -45,7 +45,7 @@ public class SoundManager implements Runnable {
     // Шаблон 1-нотного MIDI (35 байт)
     private static final byte[] MIDI_TEMPLATE = {
         0x4D, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x60,
-        0x4D, 0x54, 0x72, 0x6B, 0x00, 0x00, 0x00, 0x0D,
+        0x4D, 0x54, 0x72, 0x6B, 0x00, 0x00, 0x00, 0x0F,
         0x00, (byte) 0xC0, 0x00,
         0x00, (byte) 0x90, 0x3C, 0x64,
         0x18,
@@ -71,7 +71,7 @@ public class SoundManager implements Runnable {
         switch (soundId) {
             case SND_CHICKEN: amrPath = "/fx/chicken.amr"; break;
             case SND_PIG:     amrPath = "/fx/pig.amr"; break;
-            case SND_ZOMBIE:  amrPath = "/fx/zonbie.amr"; break;
+            case SND_ZOMBIE:  amrPath = "/fx/zombie.amr"; break;
             case SND_DOOR:
                 amrPath = "/fx/chicken.amr";
                 startMicros = 200000L; // Старт с 0.2 секунды (200 000 мкс)
