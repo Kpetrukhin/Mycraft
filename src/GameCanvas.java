@@ -903,7 +903,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         }
         // Спавн мобов по измерениям:
-        // - Обычный мир (ночью): в основном зомби/скелеты, минимум эндерменов
+        // - Обычный мир (ночью): зомби, скелеты, пауки, минимум эндерменов
         // - Ад: чуть больше эндерменов
         // - Энд: повышенный спавн эндерменов
         if (!inNether && !inEnd) {
@@ -914,8 +914,12 @@ public class GameCanvas extends Canvas implements Runnable {
                 int zz = (int) (pz + (float) Math.cos(ang) * dist);
                 if (zx >= 1 && zx < WorldGen.W - 1 && zz >= 1 && zz < WorldGen.D - 1) {
                     float zy = findGroundY(zx, zz);
-                    int roll = rnd.nextInt(12);
-                    int mType = (roll == 0) ? Mob.TYPE_ENDERMAN : (roll <= 6 ? Mob.TYPE_ZOMBIE : Mob.TYPE_SKELETON);
+                    int roll = rnd.nextInt(16);
+                    int mType;
+                    if (roll == 0) mType = Mob.TYPE_ENDERMAN;
+                    else if (roll <= 6) mType = Mob.TYPE_ZOMBIE;
+                    else if (roll <= 11) mType = Mob.TYPE_SKELETON;
+                    else mType = Mob.TYPE_SPIDER;
                     mobs.addElement(new Mob(mType, zx + 0.5f, zy, zz + 0.5f));
                 }
             }
