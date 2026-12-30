@@ -58,6 +58,9 @@ public class GameCanvas extends Canvas implements Runnable {
     private byte[] overworldBlocks;
     private byte[] netherBlocks;
     private byte[] endBlocks;
+    private int[] overworldRot;
+    private int[] netherRot;
+    private int[] endRot;
     private int overworldSize = 16;
     private int endSize = WorldGen.END_DEFAULT_MIN_SIZE;
     private boolean inNether = false;
@@ -255,6 +258,9 @@ public class GameCanvas extends Canvas implements Runnable {
         overworldChests.clear();
         netherChests.clear();
         endChests.clear();
+        overworldRot = null;
+        netherRot = null;
+        endRot = null;
         selectDimensionRefs(0);
     }
 
@@ -287,9 +293,9 @@ public class GameCanvas extends Canvas implements Runnable {
 
     public synchronized boolean saveWorldState() {
         if (!inWorldSession || currentWorldName == null) return true;
-        if (inEnd) endBlocks = blocks;
-        else if (inNether) netherBlocks = blocks;
-        else overworldBlocks = blocks;
+        if (inEnd) { endBlocks = blocks; endRot = WorldGen.extractRotations(blocks); }
+        else if (inNether) { netherBlocks = blocks; netherRot = WorldGen.extractRotations(blocks); }
+        else { overworldBlocks = blocks; overworldRot = WorldGen.extractRotations(blocks); }
 
         int savedActiveSize = WorldGen.W;
         boolean ok = true;
@@ -322,6 +328,10 @@ public class GameCanvas extends Canvas implements Runnable {
                     ok = false;
                     if (err == null) err = WorldGen.lastError;
                 }
+            }
+            if (!WorldGen.saveBlockRotations(currentWorldName, overworldRot, netherRot, endRot)) {
+                ok = false;
+                if (err == null) err = WorldGen.lastError;
             }
             if (!WorldGen.savePlayerData(currentWorldName, invItem, invCount, armorItem, selectedSlot, keepInventory, maxEntities)) {
                 ok = false;
@@ -1923,6 +1933,10 @@ public class GameCanvas extends Canvas implements Runnable {
         byte oldId = blocks[idx];
         blocks[idx] = id;
         if (oldId != id) {
+            boolean keepRot = ((oldId == 49 && id == 52) || (oldId == 52 && id == 49));
+            if (!keepRot && (WorldGen.isRotatableBlock(oldId) || WorldGen.isRotatableBlock(id))) {
+                WorldGen.setWaterLevel(x, y, z, 0);
+            }
             renderer.markVisDirty();
             if (roofHeight != null && roofHeight.length == strideY) {
                 if (!Renderer3D.isTransparentOrSpecial(id)) {
@@ -2296,10 +2310,13 @@ public class GameCanvas extends Canvas implements Runnable {
     private synchronized void switchDimension(int tx, int ty, int tz) {
         if (inEnd) {
             endBlocks = blocks;
+            endRot = WorldGen.extractRotations(blocks);
             inEnd = false;
             WorldGen.setSize(overworldSize);
             if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
             blocks = overworldBlocks;
+            WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.applyRotations(blocks, overworldRot);
         }
         int[] frame = findPortalFrame(tx, ty, tz);
         int minX = frame[0], minY = frame[1], minZ = frame[2];
@@ -2308,6 +2325,7 @@ public class GameCanvas extends Canvas implements Runnable {
 
         if (!inNether) {
             overworldBlocks = blocks;
+            overworldRot = WorldGen.extractRotations(blocks);
             inNether = true;
             WorldGen.setSize(overworldSize);
             boolean freshlyGenerated = false;
@@ -2329,6 +2347,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
             blocks = netherBlocks;
             WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.applyRotations(blocks, netherRot);
             rebuildRoofHeight();
             selectDimensionRefs(1);
             if (freshlyGenerated || spawners.size() == 0) scanSpawners();
@@ -2336,11 +2355,13 @@ public class GameCanvas extends Canvas implements Runnable {
             MenuUI.showMsg(MenuUI.MSG_ENTER_NETHER);
         } else {
             netherBlocks = blocks;
+            netherRot = WorldGen.extractRotations(blocks);
             inNether = false;
             WorldGen.setSize(overworldSize);
             if (overworldBlocks == null) overworldBlocks = WorldGen.generate(overworldSize, 0, null);
             blocks = overworldBlocks;
             WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.applyRotations(blocks, overworldRot);
             rebuildRoofHeight();
             selectDimensionRefs(0);
             ensurePortalAt(minX, minY, minZ, axisX, pw, ph);
@@ -2486,9 +2507,11 @@ public class GameCanvas extends Canvas implements Runnable {
             endReturnZ = pz;
             if (inNether) {
                 netherBlocks = blocks;
+                netherRot = WorldGen.extractRotations(blocks);
                 inNether = false;
             } else {
                 overworldBlocks = blocks;
+                overworldRot = WorldGen.extractRotations(blocks);
             }
 
             inEnd = true;
@@ -2497,6 +2520,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 endBlocks = WorldGen.generateEnd(endSize);
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
+                endRot = null;
                 WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
                 rebuildRoofHeight();
                 endMobs.removeAllElements();
@@ -2517,6 +2541,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 WorldGen.setSize(endSize);
                 blocks = endBlocks;
                 WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+                WorldGen.applyRotations(blocks, endRot);
                 rebuildRoofHeight();
                 selectDimensionRefs(2);
                 if (endNeedsCrystalScan) {
@@ -2542,6 +2567,7 @@ public class GameCanvas extends Canvas implements Runnable {
             MenuUI.showMsg(MenuUI.MSG_ENTER_END);
         } else {
             endBlocks = blocks;
+            endRot = WorldGen.extractRotations(blocks);
             inEnd = false;
             WorldGen.setSize(overworldSize);
 
@@ -2558,6 +2584,7 @@ public class GameCanvas extends Canvas implements Runnable {
                 MenuUI.showMsg(MenuUI.MSG_ENTER_OVERWORLD);
             }
             WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+            WorldGen.applyRotations(blocks, inNether ? netherRot : overworldRot);
             rebuildRoofHeight();
 
             if (endReturnX >= 0f && endReturnZ >= 0f && endReturnX < WorldGen.W && endReturnZ < WorldGen.D) {
@@ -3009,8 +3036,19 @@ public class GameCanvas extends Canvas implements Runnable {
                         if (dir == 3) blk = 73;
                         else blk = (byte) (37 + dir);
                     }
+                    int placeRot = -1;
+                    if (blk == 49) {
+                        placeRot = getFacingDir();
+                    } else if (blk == 50) {
+                        if (hitX != -1 && placeZ < hitZ) placeRot = 0;
+                        else if (hitX != -1 && placeZ > hitZ) placeRot = 1;
+                        else if (hitX != -1 && placeX < hitX) placeRot = 2;
+                        else if (hitX != -1 && placeX > hitX) placeRot = 3;
+                        else placeRot = getFacingDir();
+                    }
                     if (blk == 18 || blk == 32) WorldGen.setWaterLevel(placeX, placeY, placeZ, 0);
                     setBlock(placeX, placeY, placeZ, blk);
+                    if (placeRot >= 0) WorldGen.setBlockRot(placeX, placeY, placeZ, placeRot);
                     SoundManager.play(SoundManager.SND_PLACE);
                     if (blk == 14 || blk == 21) settleSandColumn(placeX, placeY, placeZ);
                     if (!isCreative) {
@@ -3289,6 +3327,12 @@ public class GameCanvas extends Canvas implements Runnable {
                     renderer.markVisDirty();
                     renderer.forceLightUpdate();
                     WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+                    int[][] loadedRots = new int[3][];
+                    WorldGen.loadBlockRotations(currentWorldName, loadedRots);
+                    overworldRot = loadedRots[0];
+                    netherRot = loadedRots[1];
+                    endRot = loadedRots[2];
+                    WorldGen.applyRotations(blocks, overworldRot);
                     scanSpawners();
                     int[] savedPlayer = WorldGen.loadPlayerData(currentWorldName, invItem, invCount, armorItem);
                     if (savedPlayer != null) {
@@ -3375,14 +3419,15 @@ public class GameCanvas extends Canvas implements Runnable {
                  hp = 20; hunger = 20; burnTicks = 0; portalTicks = 0; activePortalType = 0; portalCooldown = false;
                  if (SoundManager.ENABLE_SOUND) wasInLiquid = false;
                  if ((inNether || inEnd) && overworldBlocks != null) {
-                     if (inNether) netherBlocks = blocks;
-                     if (inEnd) endBlocks = blocks;
+                     if (inNether) { netherBlocks = blocks; netherRot = WorldGen.extractRotations(blocks); }
+                     if (inEnd) { endBlocks = blocks; endRot = WorldGen.extractRotations(blocks); }
                      inNether = false;
                      inEnd = false;
                      WorldGen.setSize(overworldSize);
                      blocks = overworldBlocks;
                      selectDimensionRefs(0);
                      WorldGen.initWater(WorldGen.W * WorldGen.H * WorldGen.D);
+                     WorldGen.applyRotations(blocks, overworldRot);
                      rebuildRoofHeight();
                      renderer.markVisDirty();
                      renderer.forceLightUpdate();

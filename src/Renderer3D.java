@@ -387,7 +387,36 @@ public class Renderer3D {
         return false;
     }
 
-    private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, float light,
+    private void drawRotFaceAlpha(float lx0, float y0, float lz0, float lx1, float y1, float lz1,
+                                  float lx2, float y2, float lz2, float lx3, float y3, float lz3,
+                                  int x, int z, int dir, int[] tex, float light, boolean cullBackface,
+                                  float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
+        float x0, z0, x1, z1, x2, z2, x3, z3;
+        if (dir == 1) {
+            x0 = x + 1f - lx0; z0 = z + 1f - lz0;
+            x1 = x + 1f - lx1; z1 = z + 1f - lz1;
+            x2 = x + 1f - lx2; z2 = z + 1f - lz2;
+            x3 = x + 1f - lx3; z3 = z + 1f - lz3;
+        } else if (dir == 2) {
+            x0 = x + lz0; z0 = z + 1f - lx0;
+            x1 = x + lz1; z1 = z + 1f - lx1;
+            x2 = x + lz2; z2 = z + 1f - lx2;
+            x3 = x + lz3; z3 = z + 1f - lx3;
+        } else if (dir == 3) {
+            x0 = x + 1f - lz0; z0 = z + lx0;
+            x1 = x + 1f - lz1; z1 = z + lx1;
+            x2 = x + 1f - lz2; z2 = z + lx2;
+            x3 = x + 1f - lz3; z3 = z + lx3;
+        } else {
+            x0 = x + lx0; z0 = z + lz0;
+            x1 = x + lx1; z1 = z + lz1;
+            x2 = x + lx2; z2 = z + lz2;
+            x3 = x + lx3; z3 = z + lz3;
+        }
+        drawFaceTexAlpha(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, tex, false, light, cullBackface, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+    }
+
+    private void drawSpecialBlock(byte[] blocks, int id, int x, int y, int z, int rot, float light,
                                   float ex, float ey, float ez, float sinY, float cosY, float sinP, float cosP, float fov) {
         // 40..44 (пшеница 0..3, огонь), 46 (трава), 65 (саженец дуба) и 66 (паутина) — крест X
         if ((id >= 40 && id <= 44) || id == 46 || id == 65 || id == 66) {
@@ -432,42 +461,42 @@ public class Renderer3D {
             drawFaceTexInternal(x + 1 - e, y + 1, z + 1 - e, x + 1 - e, y, z + 1 - e, x + 1 - e, y, z - e, x + 1 - e, y + 1, z - e, texRGB[48][1], 2, 0.75f * light, 1, 8f, 8f, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 49 Дверь закрытая: торцы сжаты в 2 раза (ширина 0.5) и сдвинуты к полотну двери
+        // 49 Дверь закрытая (поворот по 4 сторонам через rot = 0..3): торцы сжаты в 2 раза и сдвинуты к полотну
         if (id == 49) {
-            float z0 = z + 0.875f, z1 = z + 1.0f;
-            float tz0 = z + 0.6875f, tz1 = z + 1.1875f;
-            drawFaceTexAlpha(x, y + 2, z1, x + 1, y + 2, z1, x + 1, y + 1, z1, x, y + 1, z1, texRGB[49][0], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, z1, x + 1, y + 1, z1, x + 1, y, z1, x, y, z1, texRGB[49][1], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 2, z0, x, y + 2, z0, x, y + 1, z0, x + 1, y + 1, z0, texRGB[49][0], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z0, x, y + 1, z0, x, y, z0, x + 1, y, z0, texRGB[49][1], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            float z0 = 0.875f, z1 = 1.0f;
+            float tz0 = 0.6875f, tz1 = 1.1875f;
+            drawRotFaceAlpha(0f, y + 2, z1, 1f, y + 2, z1, 1f, y + 1, z1, 0f, y + 1, z1, x, z, rot, texRGB[49][0], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(0f, y + 1, z1, 1f, y + 1, z1, 1f, y, z1, 0f, y, z1, x, z, rot, texRGB[49][1], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(1f, y + 2, z0, 0f, y + 2, z0, 0f, y + 1, z0, 1f, y + 1, z0, x, z, rot, texRGB[49][0], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(1f, y + 1, z0, 0f, y + 1, z0, 0f, y, z0, 1f, y, z0, x, z, rot, texRGB[49][1], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             // Торцы шириной 0.5 (сжатие в 2 раза)
-            drawFaceTexAlpha(x, y + 2, tz0, x, y + 2, tz1, x, y + 1, tz1, x, y + 1, tz0, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x, y + 1, tz0, x, y + 1, tz1, x, y, tz1, x, y, tz0, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 2, tz1, x + 1, y + 2, tz0, x + 1, y + 1, tz0, x + 1, y + 1, tz1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, tz1, x + 1, y + 1, tz0, x + 1, y, tz0, x + 1, y, tz1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                      drawFaceTexAlpha(x, y + 2, tz1, x + 1, y + 2, tz1, x + 1, y + 2, tz0, x, y + 2, tz0, texRGB[49][2], true, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(0f, y + 2, tz0, 0f, y + 2, tz1, 0f, y + 1, tz1, 0f, y + 1, tz0, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(0f, y + 1, tz0, 0f, y + 1, tz1, 0f, y, tz1, 0f, y, tz0, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(1f, y + 2, tz1, 1f, y + 2, tz0, 1f, y + 1, tz0, 1f, y + 1, tz1, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(1f, y + 1, tz1, 1f, y + 1, tz0, 1f, y, tz0, 1f, y, tz1, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(0f, y + 2, tz1, 1f, y + 2, tz1, 1f, y + 2, tz0, 0f, y + 2, tz0, x, z, rot, texRGB[49][2], light, true, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 52 Дверь открытая: торцы сжаты в 2 раза (ширина 0.5) и сдвинуты к полотну двери
+        // 52 Дверь открытая (поворот по 4 сторонам через rot = 0..3): торцы сжаты в 2 раза и сдвинуты к полотну
         if (id == 52) {
-            float x0 = x, x1 = x + 0.125f;
-            float tx0 = x - 0.1875f, tx1 = x + 0.3125f;
-            drawFaceTexAlpha(x0, y + 2, z, x0, y + 2, z + 1, x0, y + 1, z + 1, x0, y + 1, z, texRGB[49][0], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x0, y + 1, z, x0, y + 1, z + 1, x0, y, z + 1, x0, y, z, texRGB[49][1], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x1, y + 2, z + 1, x1, y + 2, z, x1, y + 1, z, x1, y + 1, z + 1, texRGB[49][0], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x1, y + 1, z + 1, x1, y + 1, z, x1, y, z, x1, y, z + 1, texRGB[49][1], false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx1, y + 2, z, tx0, y + 2, z, tx0, y + 1, z, tx1, y + 1, z, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx1, y + 1, z, tx0, y + 1, z, tx0, y, z, tx1, y, z, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 1, z + 1, tx0, y + 1, z + 1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(tx0, y + 1, z + 1, tx1, y + 1, z + 1, tx1, y, z + 1, tx0, y, z + 1, texRGB[49][2], false, 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-                      drawFaceTexAlpha(tx0, y + 2, z + 1, tx1, y + 2, z + 1, tx1, y + 2, z, tx0, y + 2, z, texRGB[49][2], false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            float x0 = 0f, x1 = 0.125f;
+            float tx0 = -0.1875f, tx1 = 0.3125f;
+            drawRotFaceAlpha(x0, y + 2, 0f, x0, y + 2, 1f, x0, y + 1, 1f, x0, y + 1, 0f, x, z, rot, texRGB[49][0], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(x0, y + 1, 0f, x0, y + 1, 1f, x0, y, 1f, x0, y, 0f, x, z, rot, texRGB[49][1], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(x1, y + 2, 1f, x1, y + 2, 0f, x1, y + 1, 0f, x1, y + 1, 1f, x, z, rot, texRGB[49][0], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(x1, y + 1, 1f, x1, y + 1, 0f, x1, y, 0f, x1, y, 1f, x, z, rot, texRGB[49][1], 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(tx1, y + 2, 0f, tx0, y + 2, 0f, tx0, y + 1, 0f, tx1, y + 1, 0f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(tx1, y + 1, 0f, tx0, y + 1, 0f, tx0, y, 0f, tx1, y, 0f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(tx0, y + 2, 1f, tx1, y + 2, 1f, tx1, y + 1, 1f, tx0, y + 1, 1f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(tx0, y + 1, 1f, tx1, y + 1, 1f, tx1, y, 1f, tx0, y, 1f, x, z, rot, texRGB[49][2], 0.75f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(tx0, y + 2, 1f, tx1, y + 2, 1f, tx1, y + 2, 0f, tx0, y + 2, 0f, x, z, rot, texRGB[49][2], light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
-        // 50 Лестница
+        // 50 Лестница (поворот по 4 сторонам через rot = 0..3)
         if (id == 50) {
             int[] tex = texRGB[50][0];
-            drawFaceTexAlpha(x, y + 1, z + 0.92f, x + 1, y + 1, z + 0.92f, x + 1, y, z + 0.92f, x, y, z + 0.92f, tex, false, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
-            drawFaceTexAlpha(x + 1, y + 1, z + 0.92f, x, y + 1, z + 0.92f, x, y, z + 0.92f, x + 1, y, z + 0.92f, tex, false, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(0f, y + 1, 0.92f, 1f, y + 1, 0.92f, 1f, y, 0.92f, 0f, y, 0.92f, x, z, rot, tex, light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
+            drawRotFaceAlpha(1f, y + 1, 0.92f, 0f, y + 1, 0.92f, 0f, y, 0.92f, 1f, y, 0.92f, x, z, rot, tex, 0.85f * light, false, ex, ey, ez, sinY, cosY, sinP, cosP, fov);
             return;
         }
         // 51 Портал в Ад (ориентация по X или Z в зависимости от рамки)
@@ -750,7 +779,10 @@ public class Renderer3D {
                     }
 
                     if ((id >= 40 && id <= 52) || (id >= 64 && id <= 69)) {
-                        if (!isLod) drawSpecialBlock(blocks, id, x, y, z, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        if (!isLod) {
+                            int rot = (liqLvl != null && wIdx >= 0 && wIdx < liqLvl.length) ? (liqLvl[wIdx] & 3) : 0;
+                            drawSpecialBlock(blocks, id, x, y, z, rot, liveDayLight, px, eyeY, pz, sinY, cosY, sinP, cosP, fov);
+                        }
                         continue;
                     }
 

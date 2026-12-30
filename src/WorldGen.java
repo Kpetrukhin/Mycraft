@@ -518,6 +518,7 @@ public class WorldGen {
     private static final int TAG_NETHER_CHUNK   = 0x13; // [0x13, hash(4B), chunkIdx(2B), totalChunks(2B), size(2B), rleData...]
     private static final int TAG_FORTRESS_CHEST = 0x14; // [0x14, hash(4B), chestBytes(77B)]
     private static final int TAG_END_CHUNK      = 0x15; // [0x15, hash(4B), chunkIdx(2B), totalChunks(2B), size(2B), rleData...]
+    private static final int TAG_BLOCK_ROT      = 0x16; // [0x16, hash(4B), 0xFB, 1, dimCounts + packed (dir<<24)|idx]
 
     private static final int RMS_TAG_PREFIX = 5;            // tag(1B) + hash(4B)
     private static final int RMS_CHUNK_HEADER = 11;         // tag(1B) + hash(4B) + chunkIdx(2B) + totalChunks(2B) + size(2B)
@@ -1153,7 +1154,9 @@ public class WorldGen {
 
     public static void deleteWorld(String name) {
         if (name == null) return;
-        deleteRecordsByTags(hashWorldName(name), TAG_WORLD_HEADER, TAG_WORLD_CHUNK);
+        int h = hashWorldName(name);
+        deleteRecordsByTags(h, TAG_WORLD_HEADER, TAG_WORLD_CHUNK);
+        deleteRecordsByTags(h, TAG_BLOCK_ROT, -1);
     }
 
     public static byte[] loadWorld(String name) {
@@ -1804,6 +1807,135 @@ public class WorldGen {
         int idx = (y * D + z) * W + x;
         if (idx < 0 || idx >= liqLvl.length) return;
         liqLvl[idx] = (byte) lvl;
+    }
+
+    // ==================== ПОВОРОТ ДВЕРЕЙ (49/52) И ЛЕСТНИЦ (50) ====================
+    // Направление (0..3) хранится в свободном для этих блоков элементе liqLvl[idx]
+    // без добавления лишних ID блоков и без выделения второго массива на весь мир.
+
+    public static boolean isRotatableBlock(byte id) {
+        return id == 49 || id == 50 || id == 52;
+    }
+
+    public static int getBlockRot(int x, int y, int z) {
+        if (liqLvl == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return 0;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= liqLvl.length) return 0;
+        return liqLvl[idx] & 3;
+    }
+
+    public static void setBlockRot(int x, int y, int z, int dir) {
+        if (liqLvl == null || x < 0 || x >= W || y < 0 || y >= H || z < 0 || z >= D) return;
+        int idx = (y * D + z) * W + x;
+        if (idx < 0 || idx >= liqLvl.length) return;
+        liqLvl[idx] = (byte) (dir & 3);
+    }
+
+    public static int[] extractRotations(byte[] blocks) {
+        if (blocks == null || liqLvl == null) return null;
+        int len = blocks.length < liqLvl.length ? blocks.length : liqLvl.length;
+        int count = 0;
+        for (int i = 0; i < len; i++) {
+            byte b = blocks[i];
+            if ((b == 49 || b == 50 || b == 52) && (liqLvl[i] & 3) != 0) count++;
+        }
+        if (count == 0) return null;
+        int[] packed = new int[count];
+        int p = 0;
+        for (int i = 0; i < len; i++) {
+            byte b = blocks[i];
+            if (b == 49 || b == 50 || b == 52) {
+                int d = liqLvl[i] & 3;
+                if (d != 0 && p < count) packed[p++] = (d << 24) | (i & 0x00FFFFFF);
+            }
+        }
+        return packed;
+    }
+
+    public static void applyRotations(byte[] blocks, int[] packed) {
+        if (blocks == null || liqLvl == null || packed == null) return;
+        int len = blocks.length < liqLvl.length ? blocks.length : liqLvl.length;
+        for (int i = 0; i < packed.length; i++) {
+            int v = packed[i];
+            int idx = v & 0x00FFFFFF;
+            int d = (v >> 24) & 3;
+            if (idx >= 0 && idx < len) {
+                byte b = blocks[idx];
+                if (b == 49 || b == 50 || b == 52) liqLvl[idx] = (byte) d;
+            }
+        }
+    }
+
+    public static boolean saveBlockRotations(String name, int[] owRot, int[] nRot, int[] eRot) {
+        if (name == null) return true;
+        int n0 = (owRot != null) ? owRot.length : 0;
+        int n1 = (nRot != null) ? nRot.length : 0;
+        int n2 = (eRot != null) ? eRot.length : 0;
+        int totalEntries = n0 + n1 + n2;
+        if (totalEntries == 0) {
+            deleteRecordsByTags(hashWorldName(name), TAG_BLOCK_ROT, -1);
+            return true;
+        }
+        // Лимит RMS 2 КБ на Nokia Series 40: храним максимум 450 записей (1808 байт)
+        if (totalEntries > 450) {
+            int left = 450;
+            if (n0 > left) n0 = left;
+            left -= n0;
+            if (n1 > left) n1 = left;
+            left -= n1;
+            if (n2 > left) n2 = left;
+            totalEntries = n0 + n1 + n2;
+        }
+        byte[] buf = new byte[8 + totalEntries * 4];
+        buf[0] = (byte) 0xFB;
+        buf[1] = 1;
+        buf[2] = (byte) ((n0 >> 8) & 0xFF);
+        buf[3] = (byte) (n0 & 0xFF);
+        buf[4] = (byte) ((n1 >> 8) & 0xFF);
+        buf[5] = (byte) (n1 & 0xFF);
+        buf[6] = (byte) ((n2 >> 8) & 0xFF);
+        buf[7] = (byte) (n2 & 0xFF);
+        int pos = 8;
+        for (int i = 0; i < n0; i++) { writeInt(buf, pos, owRot[i]); pos += 4; }
+        for (int i = 0; i < n1; i++) { writeInt(buf, pos, nRot[i]); pos += 4; }
+        for (int i = 0; i < n2; i++) { writeInt(buf, pos, eRot[i]); pos += 4; }
+        return saveSingleTaggedRecord(TAG_BLOCK_ROT, hashWorldName(name), buf);
+    }
+
+    public static void loadBlockRotations(String name, int[][] outByDim) {
+        if (name == null || outByDim == null || outByDim.length < 3) return;
+        outByDim[0] = null;
+        outByDim[1] = null;
+        outByDim[2] = null;
+        try {
+            byte[] buf = loadSingleTaggedRecord(TAG_BLOCK_ROT, hashWorldName(name), 8);
+            if (buf == null || buf.length < 8) return;
+            if ((buf[0] & 0xFF) != 0xFB || (buf[1] & 0xFF) != 1) return;
+            int n0 = ((buf[2] & 0xFF) << 8) | (buf[3] & 0xFF);
+            int n1 = ((buf[4] & 0xFF) << 8) | (buf[5] & 0xFF);
+            int n2 = ((buf[6] & 0xFF) << 8) | (buf[7] & 0xFF);
+            if (8 + (n0 + n1 + n2) * 4 > buf.length) return;
+            int pos = 8;
+            if (n0 > 0) {
+                int[] a = new int[n0];
+                for (int i = 0; i < n0; i++) { a[i] = readInt(buf, pos); pos += 4; }
+                outByDim[0] = a;
+            }
+            if (n1 > 0) {
+                int[] a = new int[n1];
+                for (int i = 0; i < n1; i++) { a[i] = readInt(buf, pos); pos += 4; }
+                outByDim[1] = a;
+            }
+            if (n2 > 0) {
+                int[] a = new int[n2];
+                for (int i = 0; i < n2; i++) { a[i] = readInt(buf, pos); pos += 4; }
+                outByDim[2] = a;
+            }
+        } catch (Throwable t) {
+            outByDim[0] = null;
+            outByDim[1] = null;
+            outByDim[2] = null;
+        }
     }
 
     // Вызывается при любом изменении блока — ставит в очередь саму клетку и её соседей
