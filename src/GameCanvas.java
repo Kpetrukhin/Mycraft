@@ -75,6 +75,8 @@ public class GameCanvas extends Canvas implements Runnable {
     private int activePortalType = 0;
     private boolean portalCooldown = false;
     private int netherChestX = -1, netherChestY = -1, netherChestZ = -1;
+    private int dungeonChest1X = -1, dungeonChest1Y = -1, dungeonChest1Z = -1;
+    private int dungeonChest2X = -1, dungeonChest2Y = -1, dungeonChest2Z = -1;
     private int[] roofHeight;
     private Vector overworldDrops = new Vector();
     private Vector netherDrops = new Vector();
@@ -243,6 +245,8 @@ public class GameCanvas extends Canvas implements Runnable {
         activePortalType = 0;
         portalCooldown = false;
         netherChestX = -1; netherChestY = -1; netherChestZ = -1;
+        dungeonChest1X = -1; dungeonChest1Y = -1; dungeonChest1Z = -1;
+        dungeonChest2X = -1; dungeonChest2Y = -1; dungeonChest2Z = -1;
         overworldDrops.removeAllElements();
         netherDrops.removeAllElements();
         endDrops.removeAllElements();
@@ -306,6 +310,16 @@ public class GameCanvas extends Canvas implements Runnable {
                 if (!WorldGen.saveWorld(currentWorldName, overworldBlocks, overworldSize)) {
                     ok = false;
                     err = WorldGen.lastError;
+                }
+                if (dungeonChest1X != -1 || dungeonChest2X != -1) {
+                    int[][] d1 = (dungeonChest1X != -1) ? (int[][]) overworldChests.get(dungeonChest1X + "," + dungeonChest1Y + "," + dungeonChest1Z) : null;
+                    int[][] d2 = (dungeonChest2X != -1) ? (int[][]) overworldChests.get(dungeonChest2X + "," + dungeonChest2Y + "," + dungeonChest2Z) : null;
+                    if (!WorldGen.saveDungeonChests(currentWorldName,
+                        dungeonChest1X, dungeonChest1Y, dungeonChest1Z, d1,
+                        dungeonChest2X, dungeonChest2Y, dungeonChest2Z, d2)) {
+                        ok = false;
+                        if (err == null) err = WorldGen.lastError;
+                    }
                 }
             }
             if (netherBlocks != null) {
@@ -2644,6 +2658,78 @@ public class GameCanvas extends Canvas implements Runnable {
         }
     }
 
+    private void fillDungeonChestLoot(int[][] data) {
+        if (data == null || data.length < 2) return;
+        // Пул лута: {itemId, minCount, maxCount}
+        int[][] pool = {
+            {136, 1, 5},  // Железный слиток
+            {187, 1, 4},  // Золотой слиток
+            {130, 1, 2},  // Алмаз
+            {149, 1, 3},  // Хлеб
+            {162, 1, 6},  // Нить
+            {155, 1, 5},  // Кость
+            {147, 2, 8},  // Стрелы
+            {135, 2, 7},  // Уголь
+            {150, 1, 5},  // Пшеница
+            {151, 1, 4},  // Семена
+            {47,  2, 8},  // Факелы
+            {139, 1, 5},  // Гнилая плоть
+            {138, 1, 3},  // Яблоко
+            {165, 1, 1},  // Золотое яблоко
+            {148, 1, 1},  // Лук
+            {114, 1, 1},  // Пустое ведро
+            {152, 1, 1},  // Огниво
+            {137, 1, 1},  // Железный меч
+            {146, 1, 1},  // Железный шлем
+            {166, 1, 1},  // Золотой шлем
+            {176, 1, 2},  // Жемчуг Края
+            {12,  4, 16}, // Булыжник
+            {14,  2, 8}   // Песок
+        };
+        int stacks = 5 + rnd.nextInt(5); // 5..9 случайных предметов
+        for (int s = 0; s < stacks; s++) {
+            int slot = rnd.nextInt(35);
+            for (int tries = 0; tries < 10 && data[0][slot] != 0; tries++) {
+                slot = rnd.nextInt(35);
+            }
+            if (data[0][slot] != 0) continue;
+            int[] entry = pool[rnd.nextInt(pool.length)];
+            int itemId = entry[0];
+            int minC = entry[1];
+            int maxC = entry[2];
+            int cnt = (getMaxStack(itemId) == 1) ? 1 : (minC + rnd.nextInt(maxC - minC + 1));
+            data[0][slot] = itemId;
+            data[1][slot] = cnt;
+        }
+    }
+
+    private void populateDungeonChests() {
+        dungeonChest1X = WorldGen.dungeonChest1X;
+        dungeonChest1Y = WorldGen.dungeonChest1Y;
+        dungeonChest1Z = WorldGen.dungeonChest1Z;
+        dungeonChest2X = WorldGen.dungeonChest2X;
+        dungeonChest2Y = WorldGen.dungeonChest2Y;
+        dungeonChest2Z = WorldGen.dungeonChest2Z;
+
+        int[][] d1 = null;
+        int[][] d2 = null;
+        if (dungeonChest1X != -1) {
+            d1 = new int[2][35];
+            fillDungeonChestLoot(d1);
+            overworldChests.put(dungeonChest1X + "," + dungeonChest1Y + "," + dungeonChest1Z, d1);
+        }
+        if (dungeonChest2X != -1) {
+            d2 = new int[2][35];
+            fillDungeonChestLoot(d2);
+            overworldChests.put(dungeonChest2X + "," + dungeonChest2Y + "," + dungeonChest2Z, d2);
+        }
+        if (dungeonChest1X != -1 || dungeonChest2X != -1) {
+            WorldGen.saveDungeonChests(currentWorldName,
+                dungeonChest1X, dungeonChest1Y, dungeonChest1Z, d1,
+                dungeonChest2X, dungeonChest2Y, dungeonChest2Z, d2);
+        }
+    }
+
     private void scanSpawners() {
         spawners.removeAllElements();
         if (blocks == null) return;
@@ -2652,7 +2738,14 @@ public class GameCanvas extends Canvas implements Runnable {
             for (int z = 0; z < WorldGen.D; z++) {
                 for (int x = 0; x < WorldGen.W; x++, idx++) {
                     if (blocks[idx] == 64) {
-                        spawners.addElement(new int[]{x, y, z, Mob.TYPE_BLAZE, 40});
+                        int mType = Mob.TYPE_BLAZE;
+                        if (!inNether && !inEnd) {
+                            if ((x == WorldGen.dungeonSpawnerX && y == WorldGen.dungeonSpawnerY && z == WorldGen.dungeonSpawnerZ) ||
+                                (y > 0 && getBlock(x, y - 1, z) == 12)) {
+                                mType = Mob.TYPE_SPIDER;
+                            }
+                        }
+                        spawners.addElement(new int[]{x, y, z, mType, 40});
                     }
                 }
             }
@@ -3305,6 +3398,11 @@ public class GameCanvas extends Canvas implements Runnable {
                     boolean loadFailed = (overworldBlocks == null);
                     if (loadFailed) overworldBlocks = WorldGen.generate(16, 0, null);
                     overworldSize = WorldGen.W;
+                    int[] dc = WorldGen.loadDungeonChests(currentWorldName, overworldChests);
+                    if (dc != null) {
+                        dungeonChest1X = dc[0]; dungeonChest1Y = dc[1]; dungeonChest1Z = dc[2];
+                        dungeonChest2X = dc[3]; dungeonChest2Y = dc[4]; dungeonChest2Z = dc[5];
+                    }
                     netherBlocks = WorldGen.loadNether(currentWorldName);
                     if (netherBlocks != null) {
                         int[] fc = WorldGen.loadFortressChest(currentWorldName, netherChests);
@@ -3402,6 +3500,8 @@ public class GameCanvas extends Canvas implements Runnable {
                     lastSaveError = savedOk ? null : (WorldGen.lastError != null ? WorldGen.lastError : MenuUI.tr("Не удалось сохранить мир", "Failed to save world"));
                     keepInventory = false;
                     initInventoryForMode();
+                    populateDungeonChests();
+                    scanSpawners();
                     inWorldSession = true;
                     savePlayerState();
                     spawnInitialMobs();

@@ -13,6 +13,11 @@ public class WorldGen {
     public static int netherFortressChestX = -1, netherFortressChestY = -1, netherFortressChestZ = -1;
     public static int netherFortressSpawnerX = -1, netherFortressSpawnerY = -1, netherFortressSpawnerZ = -1;
 
+    private static int endPortalRx0 = -1, endPortalRz0 = -1, endPortalRx1 = -1, endPortalRz1 = -1;
+    public static int dungeonSpawnerX = -1, dungeonSpawnerY = -1, dungeonSpawnerZ = -1;
+    public static int dungeonChest1X = -1, dungeonChest1Y = -1, dungeonChest1Z = -1;
+    public static int dungeonChest2X = -1, dungeonChest2Y = -1, dungeonChest2Z = -1;
+
     public static final int END_DEFAULT_MIN_SIZE = 40;
     public static final int END_SURFACE_Y = 20;
     public static final int END_TOWER_COUNT = 8;
@@ -38,6 +43,10 @@ public class WorldGen {
 
     public static byte[] generate(int size, int templateType, String pattern) {
         setSize(size);
+        endPortalRx0 = -1; endPortalRz0 = -1; endPortalRx1 = -1; endPortalRz1 = -1;
+        dungeonSpawnerX = -1; dungeonSpawnerY = -1; dungeonSpawnerZ = -1;
+        dungeonChest1X = -1; dungeonChest1Y = -1; dungeonChest1Z = -1;
+        dungeonChest2X = -1; dungeonChest2Y = -1; dungeonChest2Z = -1;
         byte[] blocks = new byte[W * H * D];
         if (templateType == 0) {
             generateHillsAndRivers(blocks);
@@ -56,24 +65,53 @@ public class WorldGen {
         float p1 = rnd.nextFloat() * 6.28f;
         float p2 = rnd.nextFloat() * 6.28f;
         int[][] heightMap = new int[D][W];
+        boolean[][] isDesert = new boolean[D][W];
         int waterLevel = 15;
 
-        // 1. Сначала генерируем плавные холмы по всей карте
+        // Параметры биома пустыни: плавная область примерно на 30-40% карты с органичной границей
+        float desertAng = rnd.nextFloat() * 6.2832f;
+        float desertCx = W * 0.5f + (float) Math.cos(desertAng) * (W * 0.34f);
+        float desertCz = D * 0.5f + (float) Math.sin(desertAng) * (D * 0.34f);
+        float desertRad = Math.min(W, D) * 0.42f;
+        float noiseAmp = Math.min(3.0f, Math.max(0.8f, Math.min(W, D) * 0.055f));
+
+        // 1. Сначала генерируем плавные холмы и биом пустыни по всей карте
         for (int z = 0; z < D; z++) {
             for (int x = 0; x < W; x++) {
+                float ddx = x - desertCx;
+                float ddz = z - desertCz;
+                float dDist = (float) Math.sqrt(ddx * ddx + ddz * ddz);
+                float dNoise = (float) (Math.sin(x * 0.24 + p1) * 0.6 + Math.cos(z * 0.24 + p2) * 0.6) * noiseAmp;
+                float dMargin = (desertRad + dNoise) - dDist;
+                boolean desert = (dMargin >= 0f);
+                isDesert[z][x] = desert;
+
                 double hillNoise = 18.0
                     + Math.sin(x * 0.16 + p1) * 2.5
                     + Math.cos(z * 0.16 + p2) * 2.5
                     + Math.sin((x - z) * 0.10) * 1.2;
-                int topY = (int) hillNoise;
+                double duneNoise = 17.5
+                    + Math.sin(x * 0.14 + p1) * 1.6
+                    + Math.cos(z * 0.14 + p2) * 1.6;
+                float blend = (dMargin <= -2.0f) ? 0f : ((dMargin >= 2.0f) ? 1f : ((dMargin + 2.0f) * 0.25f));
+                int topY = (int) (hillNoise * (1f - blend) + duneNoise * blend);
                 if (topY < waterLevel + 1) topY = waterLevel + 1;
                 if (topY > 26) topY = 26;
                 heightMap[z][x] = topY;
 
-                for (int y = 1; y < topY - 2; y++) setBlk(blocks, x, y, z, (byte) 3);
-                setBlk(blocks, x, topY - 2, z, (byte) 2);
-                setBlk(blocks, x, topY - 1, z, (byte) 2);
-                setBlk(blocks, x, topY, z, (byte) 1);
+                if (desert) {
+                    for (int y = 1; y < topY - 4; y++) setBlk(blocks, x, y, z, (byte) 3);
+                    if (topY - 4 >= 1) setBlk(blocks, x, topY - 4, z, (byte) 27); // Песчаник
+                    if (topY - 3 >= 1) setBlk(blocks, x, topY - 3, z, (byte) 27); // Песчаник
+                    if (topY - 2 >= 1) setBlk(blocks, x, topY - 2, z, (byte) 14); // Песок
+                    if (topY - 1 >= 1) setBlk(blocks, x, topY - 1, z, (byte) 14); // Песок
+                    setBlk(blocks, x, topY, z, (byte) 14);                         // Песок
+                } else {
+                    for (int y = 1; y < topY - 2; y++) setBlk(blocks, x, y, z, (byte) 3);
+                    setBlk(blocks, x, topY - 2, z, (byte) 2);
+                    setBlk(blocks, x, topY - 1, z, (byte) 2);
+                    setBlk(blocks, x, topY, z, (byte) 1);
+                }
                 setBlk(blocks, x, 0, z, (byte) 29); // Бедрок
             }
         }
@@ -138,6 +176,7 @@ public class WorldGen {
 
         carveCaves(blocks, heightMap, rnd);
         buildEndPortalRoom(blocks, rnd);
+        buildMobSpawnerRoom(blocks, heightMap, rnd);
 
         int mid = W / 2;
         for (int z = 1; z < D - 1; z++) {
@@ -148,6 +187,22 @@ public class WorldGen {
                     setBlk(blocks, x, gy + 1, z, (byte) 46);
                 }
             }
+        }
+
+        // Кактусы в биоме пустыни
+        int cactusCount = 0;
+        int cactusAttempts = Math.max(6, (W * D) / 36);
+        for (int c = 0; c < cactusAttempts; c++) {
+            int cx = 1 + rnd.nextInt(Math.max(1, W - 2));
+            int cz = 1 + rnd.nextInt(Math.max(1, D - 2));
+            if (Math.abs(cx - mid) <= 1 && Math.abs(cz - mid) <= 1) continue;
+            if (!isDesert[cz][cx]) continue;
+            if (tryPlaceCactus(blocks, heightMap, rnd, cx, cz)) {
+                cactusCount++;
+            }
+        }
+        if (cactusCount < 2) {
+            cactusCount = ensureMinimumCacti(blocks, heightMap, isDesert, rnd, mid, cactusCount, 2);
         }
 
         int oakCount = 0;
@@ -170,6 +225,49 @@ public class WorldGen {
         if (oakCount < 2) {
             oakCount = ensureMinimumOaks(blocks, heightMap, rnd, mid, waterLevel, oakCount, 2);
         }
+    }
+
+    private static boolean canPlaceCactusAt(byte[] blocks, int x, int gy, int z) {
+        if (x < 1 || x >= W - 1 || z < 1 || z >= D - 1) return false;
+        if (getBlk(blocks, x, gy, z) != 14) return false;
+        if (getBlk(blocks, x, gy + 1, z) != 0) return false;
+        if (getBlk(blocks, x, gy + 2, z) != 0) return false;
+        if (getBlk(blocks, x + 1, gy + 1, z) == 48 || getBlk(blocks, x - 1, gy + 1, z) == 48 ||
+            getBlk(blocks, x, gy + 1, z + 1) == 48 || getBlk(blocks, x, gy + 1, z - 1) == 48) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean tryPlaceCactus(byte[] blocks, int[][] heightMap, Random rnd, int cx, int cz) {
+        int gy = heightMap[cz][cx];
+        if (!canPlaceCactusAt(blocks, cx, gy, cz)) return false;
+        int ch = 1 + rnd.nextInt(3);
+        for (int i = 1; i <= ch; i++) {
+            int cy = gy + i;
+            if (cy >= H - 1) break;
+            if (getBlk(blocks, cx, cy, cz) != 0) break;
+            setBlk(blocks, cx, cy, cz, (byte) 48);
+        }
+        return true;
+    }
+
+    private static int ensureMinimumCacti(byte[] blocks, int[][] heightMap, boolean[][] isDesert,
+                                            Random rnd, int mid, int cactusCount, int minCacti) {
+        int startX = rnd.nextInt(Math.max(1, W));
+        int startZ = rnd.nextInt(Math.max(1, D));
+        for (int oz = 0; oz < D && cactusCount < minCacti; oz++) {
+            int cz = (startZ + oz) % D;
+            if (cz < 1 || cz >= D - 1) continue;
+            for (int ox = 0; ox < W && cactusCount < minCacti; ox++) {
+                int cx = (startX + ox) % W;
+                if (cx < 1 || cx >= W - 1) continue;
+                if (!isDesert[cz][cx]) continue;
+                if (Math.abs(cx - mid) <= 1 && Math.abs(cz - mid) <= 1) continue;
+                if (tryPlaceCactus(blocks, heightMap, rnd, cx, cz)) cactusCount++;
+            }
+        }
+        return cactusCount;
     }
 
     private static void placeTree(byte[] blocks, Random rnd, int tx, int groundY, int tz, boolean isBirch) {
@@ -269,6 +367,10 @@ public class WorldGen {
         int rz0 = minZ + rnd.nextInt(maxSpanZ);
         int rx1 = rx0 + outerW - 1;
         int rz1 = rz0 + outerD - 1;
+        endPortalRx0 = rx0;
+        endPortalRz0 = rz0;
+        endPortalRx1 = rx1;
+        endPortalRz1 = rz1;
 
         int floorY = 3;
         int frameY = 4;
@@ -327,6 +429,124 @@ public class WorldGen {
         }
     }
 
+    // Подземная структура: булыжниковая комната 7x7, внутри 5x5 пусто, в центре спавнер паука и 2 сундука
+    private static void buildMobSpawnerRoom(byte[] blocks, int[][] heightMap, Random rnd) {
+        if (W < 7 || D < 7) return;
+        int outerSize = 7;
+        int minX = (W >= 9) ? 1 : 0;
+        int minZ = (D >= 9) ? 1 : 0;
+        int maxSpanX = Math.max(1, W - outerSize - minX * 2 + 1);
+        int maxSpanZ = Math.max(1, D - outerSize - minZ * 2 + 1);
+
+        int dx0 = -1;
+        int dz0 = -1;
+        int floorY = 9;
+
+        // Проход 1: избегаем воды сверху и пересечения с комнатой портала Энда по XZ
+        for (int attempt = 0; attempt < 60; attempt++) {
+            int cx0 = minX + rnd.nextInt(maxSpanX);
+            int cz0 = minZ + rnd.nextInt(maxSpanZ);
+            int cx1 = cx0 + outerSize - 1;
+            int cz1 = cz0 + outerSize - 1;
+
+            if (endPortalRx0 != -1 &&
+                cx0 <= endPortalRx1 + 1 && cx1 >= endPortalRx0 - 1 &&
+                cz0 <= endPortalRz1 + 1 && cz1 >= endPortalRz0 - 1) {
+                continue;
+            }
+
+            int minTop = H;
+            boolean hasWater = false;
+            for (int z = cz0; z <= cz1 && !hasWater; z++) {
+                for (int x = cx0; x <= cx1; x++) {
+                    if (heightMap[z][x] < minTop) minTop = heightMap[z][x];
+                    for (int y = 12; y <= 16; y++) {
+                        if (getBlk(blocks, x, y, z) == 18) {
+                            hasWater = true;
+                            break;
+                        }
+                    }
+                    if (hasWater) break;
+                }
+            }
+            if (hasWater || minTop < 16) continue;
+
+            dx0 = cx0;
+            dz0 = cz0;
+            floorY = (minTop >= 18) ? (9 + rnd.nextInt(2)) : 9;
+            break;
+        }
+
+        // Проход 2: для небольших миров ставим строго над комнатой портала Энда (ceilY=8 -> floorY=9)
+        if (dx0 == -1) {
+            for (int attempt = 0; attempt < 40; attempt++) {
+                int cx0 = minX + rnd.nextInt(maxSpanX);
+                int cz0 = minZ + rnd.nextInt(maxSpanZ);
+                int cx1 = cx0 + outerSize - 1;
+                int cz1 = cz0 + outerSize - 1;
+                int minTop = H;
+                for (int z = cz0; z <= cz1; z++) {
+                    for (int x = cx0; x <= cx1; x++) {
+                        if (heightMap[z][x] < minTop) minTop = heightMap[z][x];
+                    }
+                }
+                if (minTop >= 15) {
+                    dx0 = cx0;
+                    dz0 = cz0;
+                    floorY = 9;
+                    break;
+                }
+            }
+        }
+
+        if (dx0 == -1) {
+            dx0 = minX;
+            dz0 = minZ;
+            floorY = 9;
+        }
+
+        int dx1 = dx0 + outerSize - 1;
+        int dz1 = dz0 + outerSize - 1;
+        int ceilY = floorY + 4; // Внутри высота 3 блока (floorY+1 .. floorY+3)
+
+        // 1. Булыжниковый пол, потолок, стены 7x7 и пустой зал 5x5 внутри
+        for (int z = dz0; z <= dz1; z++) {
+            for (int x = dx0; x <= dx1; x++) {
+                boolean isWall = (x == dx0 || x == dx1 || z == dz0 || z == dz1);
+                setBlk(blocks, x, floorY, z, (byte) 12); // Пол из булыжника
+                setBlk(blocks, x, ceilY, z, (byte) 12);  // Потолок из булыжника
+                for (int y = floorY + 1; y < ceilY; y++) {
+                    setBlk(blocks, x, y, z, isWall ? (byte) 12 : (byte) 0);
+                }
+            }
+        }
+
+        // 2. В центре комнаты — спавнер (64), тип моба паук задаётся в GameCanvas
+        int spX = dx0 + 3;
+        int spY = floorY + 1;
+        int spZ = dz0 + 3;
+        setBlk(blocks, spX, spY, spZ, (byte) 64);
+
+        // 3. Два сундука у стен, повёрнутые лицом к центру комнаты
+        int c1X = dx0 + 1;
+        int c1Y = floorY + 1;
+        int c1Z = dz0 + 3;
+        int c2X = dx0 + 3;
+        int c2Y = floorY + 1;
+        int c2Z = dz0 + 1;
+        setBlk(blocks, c1X, c1Y, c1Z, (byte) 73); // Лицом на +X (к центру)
+        setBlk(blocks, c2X, c2Y, c2Z, (byte) 19); // Лицом на +Z (к центру)
+
+        dungeonSpawnerX = spX;
+        dungeonSpawnerY = spY;
+        dungeonSpawnerZ = spZ;
+        dungeonChest1X = c1X;
+        dungeonChest1Y = c1Y;
+        dungeonChest1Z = c1Z;
+        dungeonChest2X = c2X;
+        dungeonChest2Y = c2Y;
+        dungeonChest2Z = c2Z;
+    }
 
     private static void carveCaves(byte[] blocks, int[][] heightMap, Random rnd) {
         int caveCount = Math.max(1, (W * D) / 450);
@@ -362,8 +582,8 @@ public class WorldGen {
                             int bx = ix + dx, by = iy + dy, bz = iz + dz;
                             if (by < 2 || by >= H - 2) continue;
                             byte cur = getBlk(blocks, bx, by, bz);
-                            // Вырезаем камень, землю и траву, но не трогаем реку и бедрок
-                            if (cur == 3 || cur == 2 || cur == 1 || cur == 9 || cur == 10 || cur == 11 || cur == 21) {
+                            // Вырезаем камень, землю, траву, песок и песчаник, но не трогаем реку и бедрок
+                            if (cur == 3 || cur == 2 || cur == 1 || cur == 9 || cur == 10 || cur == 11 || cur == 14 || cur == 21 || cur == 27) {
                                 boolean nearWater = false;
                                 for (int wy = 0; wy <= 3; wy++) {
                                     if (getBlk(blocks, bx, by + wy, bz) == 18 ||
@@ -519,6 +739,7 @@ public class WorldGen {
     private static final int TAG_FORTRESS_CHEST = 0x14; // [0x14, hash(4B), chestBytes(77B)]
     private static final int TAG_END_CHUNK      = 0x15; // [0x15, hash(4B), chunkIdx(2B), totalChunks(2B), size(2B), rleData...]
     private static final int TAG_BLOCK_ROT      = 0x16; // [0x16, hash(4B), 0xFB, 1, dimCounts + packed (dir<<24)|idx]
+    private static final int TAG_DUNGEON_CHESTS = 0x17; // [0x17, hash(4B), 0xFD, count, chestEntries(76B each)]
 
     private static final int RMS_TAG_PREFIX = 5;            // tag(1B) + hash(4B)
     private static final int RMS_CHUNK_HEADER = 11;         // tag(1B) + hash(4B) + chunkIdx(2B) + totalChunks(2B) + size(2B)
@@ -1156,7 +1377,7 @@ public class WorldGen {
         if (name == null) return;
         int h = hashWorldName(name);
         deleteRecordsByTags(h, TAG_WORLD_HEADER, TAG_WORLD_CHUNK);
-        deleteRecordsByTags(h, TAG_BLOCK_ROT, -1);
+        deleteRecordsByTags(h, TAG_BLOCK_ROT, TAG_DUNGEON_CHESTS);
     }
 
     public static byte[] loadWorld(String name) {
@@ -1543,6 +1764,70 @@ public class WorldGen {
 
     public static byte[] loadNether(String worldName) {
         return loadChunkedBlocks(TAG_NETHER_CHUNK, worldName, W);
+    }
+
+    public static boolean saveDungeonChests(String worldName, int c1x, int c1y, int c1z, int[][] d1,
+                                            int c2x, int c2y, int c2z, int[][] d2) {
+        if (worldName == null) return false;
+        int count = 0;
+        if (c1x != -1 && d1 != null) count++;
+        if (c2x != -1 && d2 != null) count++;
+        if (count == 0) {
+            deleteRecordsByTags(hashWorldName(worldName), TAG_DUNGEON_CHESTS, -1);
+            return true;
+        }
+        byte[] packed = new byte[2 + count * 76];
+        packed[0] = (byte) 0xFD;
+        packed[1] = (byte) count;
+        int pos = 2;
+        for (int k = 0; k < 2; k++) {
+            int cx = (k == 0) ? c1x : c2x;
+            int cy = (k == 0) ? c1y : c2y;
+            int cz = (k == 0) ? c1z : c2z;
+            int[][] data = (k == 0) ? d1 : d2;
+            if (cx == -1 || data == null) continue;
+            packed[pos++] = (byte) ((cx >> 8) & 0xFF);
+            packed[pos++] = (byte) (cx & 0xFF);
+            packed[pos++] = (byte) ((cy >> 8) & 0xFF);
+            packed[pos++] = (byte) (cy & 0xFF);
+            packed[pos++] = (byte) ((cz >> 8) & 0xFF);
+            packed[pos++] = (byte) (cz & 0xFF);
+            for (int i = 0; i < 35; i++) {
+                packed[pos++] = (byte) (data[0][i] & 0xFF);
+                packed[pos++] = (byte) (data[1][i] & 0xFF);
+            }
+        }
+        return saveSingleTaggedRecord(TAG_DUNGEON_CHESTS, hashWorldName(worldName), packed);
+    }
+
+    public static int[] loadDungeonChests(String worldName, Hashtable targetChests) {
+        if (worldName == null || targetChests == null) return null;
+        try {
+            byte[] packed = loadSingleTaggedRecord(TAG_DUNGEON_CHESTS, hashWorldName(worldName), 78);
+            if (packed == null || packed.length < 78 || (packed[0] & 0xFF) != 0xFD) return null;
+            int count = packed[1] & 0xFF;
+            if (count < 1 || count > 2 || 2 + count * 76 > packed.length) return null;
+            int[] coords = new int[]{-1, -1, -1, -1, -1, -1};
+            int pos = 2;
+            for (int k = 0; k < count; k++) {
+                int cx = ((packed[pos] & 0xFF) << 8) | (packed[pos + 1] & 0xFF);
+                int cy = ((packed[pos + 2] & 0xFF) << 8) | (packed[pos + 3] & 0xFF);
+                int cz = ((packed[pos + 4] & 0xFF) << 8) | (packed[pos + 5] & 0xFF);
+                pos += 6;
+                int[][] data = new int[2][35];
+                for (int i = 0; i < 35; i++) {
+                    data[0][i] = packed[pos++] & 0xFF;
+                    data[1][i] = packed[pos++] & 0xFF;
+                }
+                targetChests.put(cx + "," + cy + "," + cz, data);
+                coords[k * 3] = cx;
+                coords[k * 3 + 1] = cy;
+                coords[k * 3 + 2] = cz;
+            }
+            return coords;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     // ==================== ГЕНЕРАЦИЯ И ХРАНЕНИЕ КРАЯ (END) ====================
