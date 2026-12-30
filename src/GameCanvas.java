@@ -2405,7 +2405,7 @@ public class GameCanvas extends Canvas implements Runnable {
             }
         } else if (state == ST_SETTINGS) {
             int sndOff = SoundManager.ENABLE_SOUND ? 1 : 0;
-            int maxOpt = ((settingsFromPause && cheatsEnabled) ? 9 : 8) + sndOff;
+            int maxOpt = ((settingsFromPause && cheatsEnabled) ? 10 : 9) + sndOff;
             if (keyCode == KEY_POUND) { click(); state = settingsFromPause ? ST_PAUSE : ST_MENU; return; }
             settingsIdx = nav(settingsIdx, maxOpt, action);
             if (ok) {
@@ -2419,12 +2419,13 @@ public class GameCanvas extends Canvas implements Runnable {
                 switch (opt) {
                     case 0: showFps = !showFps; break;
                     case 1: resScale = resScale == 100 ? 50 : (resScale == 50 ? 25 : (resScale == 25 ? 15 : (resScale == 15 ? 10 : 100))); break;
-                    case 2: midlet.openInput(MenuUI.tr("Размер HUD (50-300)", "HUD Size (50-300)"), String.valueOf(hudSize), 3, true, INP_HUD_SIZE); break;
-                    case 3: midlet.openInput(MenuUI.tr("Текстуры (2-256)", "Textures (2-256)"), String.valueOf(renderDist), 3, true, INP_RENDER); break;
-                    case 4: midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD); break;
-                    case 5: camTapMode = !camTapMode; break;
-                    case 6: cheatsEnabled = !cheatsEnabled; break;
-                    case 7:
+                    case 2: Renderer3D.interlace = !Renderer3D.interlace; break;
+                    case 3: midlet.openInput(MenuUI.tr("Размер HUD (50-300)", "HUD Size (50-300)"), String.valueOf(hudSize), 3, true, INP_HUD_SIZE); break;
+                    case 4: midlet.openInput(MenuUI.tr("Текстуры (2-256)", "Textures (2-256)"), String.valueOf(renderDist), 3, true, INP_RENDER); break;
+                    case 5: midlet.openInput(MenuUI.tr("ЛОДы (2-256)", "LODs (2-256)"), String.valueOf(lodDist), 3, true, INP_LOD); break;
+                    case 6: camTapMode = !camTapMode; break;
+                    case 7: cheatsEnabled = !cheatsEnabled; break;
+                    case 8:
                         if (settingsFromPause && cheatsEnabled) { cheatsIdx = 0; state = ST_CHEATS; break; }
                     default: state = settingsFromPause ? ST_PAUSE : ST_MENU; break;
                 }

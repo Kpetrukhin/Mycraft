@@ -7,6 +7,8 @@ public class Renderer3D {
     public static final int ITEM_COUNT = 91;
     private static final float INV_Z_SCALE = 16777216f;
     private static final float UV_SCALE = 1048576f;
+    public static boolean interlace = false;
+    private boolean frameIl;
     private static final int ALPHA_MASK = 0xFF000000;
 
     private int[] nearGreedyStamp;
@@ -556,7 +558,7 @@ public class Renderer3D {
     }
 
     private void clearBuffersFast(int skyColor) {
-        int len = screenBuf.length;
+        int len = frameIl ? sw : screenBuf.length;
         int seed = (len < 32) ? len : 32;
         for (int i = 0; i < seed; i++) {
             screenBuf[i] = skyColor;
@@ -569,6 +571,13 @@ public class Renderer3D {
             System.arraycopy(screenBuf, 0, screenBuf, filled, copyLen);
             System.arraycopy(invZBuf, 0, invZBuf, filled, copyLen);
             filled += copyLen;
+        }
+        if (frameIl) {
+            for (int y = 2; y < sh; y += 2) {
+                int off = y * sw;
+                System.arraycopy(screenBuf, 0, screenBuf, off, sw);
+                System.arraycopy(invZBuf, 0, invZBuf, off, sw);
+            }
         }
     }
 
@@ -594,6 +603,7 @@ public class Renderer3D {
             smallBuf = new int[bufLen];
             invZBuf = new int[bufLen];
         }
+        frameIl = interlace;
         screenBuf = smallBuf;
 
         updateLazyLightIfNeeded(worldTime, inNether, inEnd);
@@ -795,14 +805,18 @@ public class Renderer3D {
             transformAndDrawLine(a.x, a.y, a.z, a.x - a.vx * 1.4f, a.y - a.vy * 1.4f, a.z - a.vz * 1.4f, ALPHA_MASK);
         }
 
+        int rowStep = frameIl ? (sw << 1) : sw;
         if (headInWater) {
-            for (int i = 0; i < bufLen; i++) {
-                int c = screenBuf[i];
-                int r = ((c >> 16) & 0xFF) >> 2;
-                int gr = ((c >> 8) & 0xFF) >> 1;
-                int b = (((c & 0xFF) * 3) >> 2) + 64;
-                if (b > 255) b = 255;
-                screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
+            for (int row = 0; row < bufLen; row += rowStep) {
+                int end = row + sw;
+                for (int i = row; i < end; i++) {
+                    int c = screenBuf[i];
+                    int r = ((c >> 16) & 0xFF) >> 2;
+                    int gr = ((c >> 8) & 0xFF) >> 1;
+                    int b = (((c & 0xFF) * 3) >> 2) + 64;
+                    if (b > 255) b = 255;
+                    screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
+                }
             }
         }
 
@@ -818,12 +832,22 @@ public class Renderer3D {
             if (pG < 0) pG = 0; else if (pG > 255) pG = 255;
             if (pB < 0) pB = 0; else if (pB > 255) pB = 255;
             int prA = pR * alpha, pgA = pG * alpha, pbA = pB * alpha;
-            for (int i = 0; i < bufLen; i++) {
-                int c = screenBuf[i];
-                int r = ((((c >> 16) & 0xFF) * invA) + prA) >> 8;
-                int gr = ((((c >> 8) & 0xFF) * invA) + pgA) >> 8;
-                int b = (((c & 0xFF) * invA) + pbA) >> 8;
-                screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
+            for (int row = 0; row < bufLen; row += rowStep) {
+                int end = row + sw;
+                for (int i = row; i < end; i++) {
+                    int c = screenBuf[i];
+                    int r = ((((c >> 16) & 0xFF) * invA) + prA) >> 8;
+                    int gr = ((((c >> 8) & 0xFF) * invA) + pgA) >> 8;
+                    int b = (((c & 0xFF) * invA) + pbA) >> 8;
+                    screenBuf[i] = ALPHA_MASK | (r << 16) | (gr << 8) | b;
+                }
+            }
+        }
+
+        if (frameIl) {
+            for (int y = 0; y + 1 < sh; y += 2) {
+                int rowOff = y * sw;
+                System.arraycopy(screenBuf, rowOff, screenBuf, rowOff + sw, sw);
             }
         }
 
@@ -1038,6 +1062,7 @@ public class Renderer3D {
         for (int s = 0; s <= steps; s++) {
             int px = xFp >> 12, py = yFp >> 12;
             if (px >= 0 && px < sw && py >= 0 && py < sh) {
+                if (frameIl) py &= ~1;
                 int idx = py * sw + px;
                 if (izFp + 134217 >= invZBuf[idx]) screenBuf[idx] = color;
             }
@@ -1075,6 +1100,7 @@ public class Renderer3D {
         int x0 = cxScr - size / 2, y0 = cyScr - size / 2;
         int minX = Math.max(0, x0), maxX = Math.min(sw - 1, x0 + size);
         int minY = Math.max(0, y0), maxY = Math.min(sh - 1, y0 + size);
+        if (frameIl) minY = (minY + 1) & ~1;
         if (minX >= maxX || minY >= maxY) return;
 
         boolean isItem = (d.itemId >= ITEM_START);
@@ -1091,9 +1117,11 @@ public class Renderer3D {
         int stepFp = (8 << 12) / size;
         int vFp = (minY - y0) * stepFp;
         int uStartFp = (minX - x0) * stepFp;
+        int yStep = frameIl ? 2 : 1;
+        int vStepFp = frameIl ? (stepFp << 1) : stepFp;
 
         if (shInt >= 256 && !alphaDrop) {
-            for (int py = minY; py < maxY; py++) {
+            for (int py = minY; py < maxY; py += yStep) {
                 int row = py * sw, tvOff = ((vFp >> 12) & 7) << 3, uFp = uStartFp;
                 for (int px = minX; px < maxX; px++) {
                     int idx = row + px;
@@ -1103,11 +1131,11 @@ public class Renderer3D {
                     }
                     uFp += stepFp;
                 }
-                vFp += stepFp;
+                vFp += vStepFp;
             }
             return;
         }
-        for (int py = minY; py < maxY; py++) {
+        for (int py = minY; py < maxY; py += yStep) {
             int row = py * sw, tvOff = ((vFp >> 12) & 7) << 3, uFp = uStartFp;
             for (int px = minX; px < maxX; px++) {
                 int idx = row + px;
@@ -1122,7 +1150,7 @@ public class Renderer3D {
                 }
                 uFp += stepFp;
             }
-            vFp += stepFp;
+            vFp += vStepFp;
         }
     }
 
@@ -1261,6 +1289,7 @@ public class Renderer3D {
         int yEnd = (int) Math.ceil(y2 - 0.5f) - 1;
         if (yStart < 0) yStart = 0;
         if (yEnd >= sh) yEnd = sh - 1;
+        if (frameIl) yStart = (yStart + 1) & ~1;
         if (yStart > yEnd) return;
 
         float dy02 = y2 - y0;
@@ -1269,7 +1298,8 @@ public class Renderer3D {
         float dy01 = y1 - y0, dxTop = (dy01 > 0.0001f) ? ((x1 - x0) / dy01) : 0f;
         float dy12 = y2 - y1, dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
 
-        for (int scrY = yStart; scrY <= yEnd; scrY++) {
+        int yStep = frameIl ? 2 : 1;
+        for (int scrY = yStart; scrY <= yEnd; scrY += yStep) {
             float py = scrY + 0.5f;
             float xa = x0 + (py - y0) * dxLong;
             float xb = (py < y1) ? (x0 + (py - y0) * dxTop) : (x1 + (py - y1) * dxBot);
@@ -1323,6 +1353,7 @@ public class Renderer3D {
         int yEnd = (int) Math.ceil(y2 - 0.5f) - 1;
         if (yStart < 0) yStart = 0;
         if (yEnd >= sh) yEnd = sh - 1;
+        if (frameIl) yStart = (yStart + 1) & ~1;
         if (yStart > yEnd) return;
 
         float dy02 = y2 - y0;
@@ -1332,7 +1363,8 @@ public class Renderer3D {
         float dy12 = y2 - y1, dxBot = (dy12 > 0.0001f) ? ((x2 - x1) / dy12) : 0f;
         boolean fastOpaque = (alphaMode == 0 && shInt >= 256);
 
-        for (int scrY = yStart; scrY <= yEnd; scrY++) {
+        int yStep = frameIl ? 2 : 1;
+        for (int scrY = yStart; scrY <= yEnd; scrY += yStep) {
             float py = scrY + 0.5f;
             float xa = x0 + (py - y0) * dxLong;
             float xb = (py < y1) ? (x0 + (py - y0) * dxTop) : (x1 + (py - y1) * dxBot);

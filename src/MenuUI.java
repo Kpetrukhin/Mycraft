@@ -347,13 +347,14 @@ public class MenuUI {
         clearBg(g, sw, sh, tr("НАСТРОЙКИ", "SETTINGS"));
         setFs(g, Font.SIZE_SMALL);
         boolean sc = inGame && cheats;
-        int n = (sc ? 9 : 8) + (SoundManager.ENABLE_SOUND ? 1 : 0);
+        int n = (sc ? 10 : 9) + (SoundManager.ENABLE_SOUND ? 1 : 0);
         String[] l = new String[n];
         int k = 0;
         String on = tr("ВКЛ", "ON"), off = tr("ВЫКЛ", "OFF");
         if (SoundManager.ENABLE_SOUND) l[k++] = tr("Звук: ", "Sound: ") + (soundOn ? on : off);
         l[k++] = tr("Показ FPS: ", "Show FPS: ") + (showFps ? on : off);
         l[k++] = tr("Разрешение: ", "Resolution: ") + resScale + "%";
+        l[k++] = tr("Чересстрочный: ", "Interlace: ") + (Renderer3D.interlace ? on : off);
         l[k++] = tr("Размер HUD: ", "HUD Size: ") + hudSize + "% [OK]";
         l[k++] = tr("Текстуры: ", "Textures: ") + texDist + " [OK]";
         l[k++] = tr("ЛОДы: ", "LODs: ") + lodDist + " [OK]";
